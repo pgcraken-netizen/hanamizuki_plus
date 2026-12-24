@@ -29,7 +29,8 @@ export class NoDatabaseError extends Error {
   }
 }
 
-export const databaseUrl = () => process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
+// 東京の保存場所（Vercel で Connection Name を TOKYO にしてつないだもの）があれば、そちらを先に使う
+export const databaseUrl = () => process.env.TOKYO_POSTGRES_URL || process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
 
 function pool(): Pool {
   if (g.__hanaPool) return g.__hanaPool;
