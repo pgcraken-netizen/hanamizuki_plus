@@ -1,0 +1,13 @@
+node_modules
+.next
+.env*
+!.env.example
+next-env.d.ts
+*.tsbuildinfo
+.vercel
+coverage
+# 実データは絶対に入れない
+/data
+*.json.gz
+*.xlsx
+!templates/*.xlsx

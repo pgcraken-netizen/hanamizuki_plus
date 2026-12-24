@@ -1,0 +1,32 @@
+# 花みずき＋ シフト
+
+訪問看護ステーション向けの、シフト作成と日々の記入のアプリです。
+
+- 管理者（パソコン）：`/admin`。先月のコピー、相性の確認、勤務表、行程表、急な変更、地図、名簿、使用届、控え
+- 従業員（スマホ・iPad）：`/s/<閲覧用アドレス>`。ログインなしで、今日の予定、行程表、勤務表、地図、日々の記入
+
+## 決まりごと
+
+**実在の利用者様と職員の情報は、データベースだけに入れます。** コード、テスト、ひな型のExcel、コミットの履歴には入れないでください。控えのファイル（`*.json.gz`）も同じです。
+
+## 作り
+
+- Next.js（App Router）、TypeScript、PostgreSQL。表は最初に開いたときに `hana` スキーマへ自動で作られます。
+- `src/lib/engine.ts`：月のコピー、警告、代わりの候補、変更案
+- `src/lib/sheet.ts`：行程表と勤務表の形。画面・Excel・PowerPoint・印刷は、すべてここから作ります
+- `src/server/excel/`：Excel の書き出し。使用届は丸囲みが図形なので、`templates/` の XML を直接直します（一般的なライブラリで保存し直すと図形が消えます）
+- `src/lib/staffView.ts`：従業員のページに送る項目。相性、管理者のメモ、自宅、作成中の表は送りません
+
+## 動かす
+
+```sh
+npm ci
+DATABASE_URL=postgres://... npm run dev   # /setup で最初の管理者を登録
+npm run typecheck && npm test
+```
+
+| 環境変数 | 内容 |
+|---|---|
+| `DATABASE_URL` または `POSTGRES_URL` | PostgreSQL の接続先（必須） |
+| `DATABASE_CA_CERT` | データベースの証明書を検証するときの CA（任意） |
+| `HANA_INSECURE_COOKIE` | 手元の http で本番ビルドを試すときだけ `1` |

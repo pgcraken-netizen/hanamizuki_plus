@@ -1,0 +1,218 @@
+export type License = 'Ns' | 'OT';
+
+export interface Period {
+  from: string;
+  to: string;
+  note: string;
+}
+
+export interface Staff {
+  id: string;
+  name: string;
+  /** 行程表・勤務表に出す短い名前 */
+  short: string;
+  /** 表記ゆれ（取り込みのときに同じ人として扱う名前） */
+  aliases: string[];
+  license: License;
+  employment: string;
+  /** 勤務曜日。0=日 … 6=土 */
+  workdays: number[];
+  workFrom: string;
+  workTo: string;
+  transport: string;
+  vehicleId: string;
+  color: string;
+  sort: number;
+  startDate: string;
+  endDate: string;
+  leaves: Period[];
+  homeAddress: string;
+  homeLat: number | null;
+  homeLng: number | null;
+  /** 訪問以外の時間を薄い緑で表す職員（行程表の見た目に合わせる） */
+  tint: boolean;
+  note: string;
+}
+
+export interface VisitRule {
+  weekday: number;
+  start: string;
+  minutes: number;
+  license: License | 'any';
+  frequency: 'weekly' | 'biweekly' | 'monthly' | 'bimonthly';
+  /** 何人で訪問するか */
+  people: number;
+  note: string;
+}
+
+export interface Client {
+  id: string;
+  name: string;
+  aliases: string[];
+  postal: string;
+  address: string;
+  lat: number | null;
+  lng: number | null;
+  rules: VisitRule[];
+  /** 行程表の色。空なら通常の灰色 */
+  color: string;
+  startDate: string;
+  endDate: string;
+  leaves: Period[];
+  sort: number;
+  note: string;
+}
+
+export interface Vehicle {
+  id: string;
+  number: string;
+  plate: string;
+  staffId: string;
+  active: boolean;
+  note: string;
+  oil: { km: string; date: string }[];
+}
+
+export type VisitKind = 'visit' | 'clerk' | 'office' | 'meeting' | 'training' | 'sales' | 'other' | 'off' | 'free';
+
+export interface Visit {
+  id: string;
+  date: string;
+  start: number;
+  end: number;
+  kind: VisitKind;
+  /** null は「担当がまだ」 */
+  staffId: string | null;
+  /** 担当が休みになって外れたときの、元の担当 */
+  fromStaffId?: string | null;
+  clientId?: string | null;
+  title?: string;
+  color?: string;
+  /** ★ 2人で訪問するときの、もう1人 */
+  star?: boolean;
+  /** 水色 引き継ぎなどで付くもう1人 */
+  support?: boolean;
+  /** 変更した所（赤字） */
+  red?: boolean;
+  /** 作成時に人の目で確かめてほしい訪問 */
+  check?: string;
+  /** 従業員にも見えるメモ */
+  note?: string;
+}
+
+export type PlanMark = '○' | '－' | '有' | '△' | '▽';
+
+export interface RosterCell {
+  plan: string;
+  actual?: string;
+  /** 濃いピンクの「－」 */
+  strong?: boolean;
+  note?: string;
+}
+
+export interface Compat {
+  ok: Record<string, 'ok' | 'ng'>;
+  memo: string;
+  at: string;
+  by: string;
+}
+
+export interface MonthDoc {
+  month: string;
+  visits: Visit[];
+  /** roster[staffId][date] */
+  roster: Record<string, Record<string, RosterCell>>;
+  /** その月に確認が済んだ利用者様だけが入る */
+  compat: Record<string, Compat>;
+  /** 「カンファレンス」を出す日 */
+  conference: string[];
+  /** 週（月曜の日付）ごとの更新回数と更新日 */
+  weekRevs: Record<string, { n: number; date: string }>;
+  memo: string;
+}
+
+export interface MonthRow {
+  month: string;
+  doc: MonthDoc;
+  rev: number;
+  createdAt: string;
+  createdBy: string;
+  publishedVersion: number;
+  publishedAt: string | null;
+  publishedBy: string | null;
+}
+
+export type Op =
+  | { t: 'put'; visit: Visit }
+  | { t: 'del'; id: string }
+  | { t: 'roster'; staffId: string; date: string; cell: RosterCell | null }
+  | { t: 'compat'; clientId: string; value: Compat | null }
+  | { t: 'conference'; date: string; on: boolean }
+  | { t: 'memo'; memo: string };
+
+export interface Change {
+  type: 'add' | 'cancel' | 'staff' | 'time' | 'date' | 'other' | 'roster';
+  date: string;
+  visitId?: string;
+  staffId?: string | null;
+  before?: Pick<Visit, 'date' | 'start' | 'end' | 'staffId' | 'clientId' | 'title'> | null;
+  after?: Pick<Visit, 'date' | 'start' | 'end' | 'staffId' | 'clientId' | 'title'> | null;
+  text?: string;
+}
+
+export interface Names {
+  staff: Record<string, { short: string; name: string; license: License; color: string; sort: number; tint: boolean; workdays: number[]; workTo: string }>;
+  clients: Record<string, { name: string; color: string }>;
+}
+
+export interface Publication {
+  id: number;
+  month: string;
+  version: number;
+  doc: MonthDoc;
+  names: Names;
+  changes: Change[];
+  reason: string;
+  lineText: string;
+  publishedAt: string;
+  publishedBy: string;
+}
+
+export interface VisitRecord {
+  car: 'company' | 'private' | 'none' | 'other';
+  carNote: string;
+  vehicleId: string;
+  meterStart: string;
+  meterEnd: string;
+  km: string;
+  route: string;
+  rideStart: string;
+  rideEnd: string;
+  toll: string;
+  diff: 'same' | 'changed';
+  diffNote: string;
+}
+
+export interface RecordRow {
+  staffId: string;
+  date: string;
+  data: VisitRecord;
+  updatedAt: string;
+  updatedBy: string;
+}
+
+export interface Settings {
+  shareToken: string;
+  stationName: string;
+  stationAddress: string;
+  stationLat: number | null;
+  stationLng: number | null;
+  /** 1日にこの件数以上なら知らせる */
+  busyCount: number;
+  yenPerKm: number;
+}
+
+export interface Holiday {
+  date: string;
+  name: string;
+}

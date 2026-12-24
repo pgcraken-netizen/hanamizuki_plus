@@ -1,0 +1,199 @@
+'use client';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ApiError, call, errText, useSay } from '@/components/ui';
+import { applyOps, buildNames, diffOps, opMonth, type Ctx } from '@/lib/engine';
+import { addMonths } from '@/lib/time';
+import type { Client, MonthDoc, MonthRow, Names, Op, Settings, Staff, Vehicle } from '@/lib/types';
+
+interface Boot {
+  admin: { id: string; name: string; login: string };
+  today: string;
+  month: string;
+  staff: Staff[];
+  clients: Client[];
+  vehicles: Vehicle[];
+  settings: Settings;
+  holidays: Record<string, string>;
+  months: MonthRow[];
+  allMonths: string[];
+  published: Record<string, MonthDoc>;
+}
+
+interface Store extends Boot {
+  ctx: Ctx;
+  names: Names;
+  rows: Record<string, MonthRow>;
+  saving: 'saved' | 'saving' | 'failed';
+  canUndo: boolean;
+  setMonth: (m: string) => void;
+  /** 表を変える。画面にすぐ出し、裏で保存する */
+  edit: (ops: Op[]) => void;
+  undo: () => void;
+  reload: () => Promise<void>;
+  /** まだ送っていない変更を送り終えるまで待つ */
+  flush: () => Promise<void>;
+}
+
+const C = createContext<Store | null>(null);
+export const useStore = () => useContext(C)!;
+
+export function StoreProvider({ children, fallback }: { children: ReactNode; fallback: (error: string) => ReactNode }) {
+  const say = useSay();
+  const [boot, setBoot] = useState<Boot | null>(null);
+  const [error, setError] = useState('');
+  const [docs, setDocs] = useState<Record<string, MonthDoc>>({});
+  const [saving, setSaving] = useState<Store['saving']>('saved');
+  const [undoStack, setUndo] = useState<Record<string, Op[]>[]>([]);
+  const live = useRef(docs);
+  const revs = useRef<Record<string, number>>({});
+  const queue = useRef<{ month: string; ops: Op[] }[]>([]);
+  const running = useRef<Promise<void> | null>(null);
+  const seq = useRef(0);
+
+  const put = useCallback((d: Record<string, MonthDoc>) => {
+    live.current = d;
+    setDocs(d);
+  }, []);
+
+  const load = useCallback(async (month?: string) => {
+    const n = ++seq.current;
+    try {
+      let m = month;
+      if (!m) {
+        try {
+          m = sessionStorage.getItem('hana-month') ?? undefined;
+        } catch { /* 保存できない端末では今月から始める */ }
+      }
+      let b = await call<Boot>(`/api/admin/bootstrap${m ? `?month=${m}` : ''}`);
+      // はじめて開いたときは、これから作る月を出す
+      if (!m && b.months.some((x) => x.month === b.month && x.publishedVersion)) b = await call<Boot>(`/api/admin/bootstrap?month=${addMonths(b.month, 1)}`);
+      if (n !== seq.current) return;
+      revs.current = Object.fromEntries(b.months.map((x) => [x.month, x.rev]));
+      put(Object.fromEntries(b.months.map((x) => [x.month, x.doc])));
+      setBoot(b);
+      setError('');
+      setUndo([]);
+      try {
+        sessionStorage.setItem('hana-month', b.month);
+      } catch { /* 同上 */ }
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) location.href = '/login';
+      else setError(errText(e));
+    }
+  }, [put]);
+  useEffect(() => void load(), [load]);
+
+  const pump = useCallback(() => {
+    if (running.current) return running.current;
+    running.current = (async () => {
+      setSaving('saving');
+      let fails = 0;
+      while (queue.current.length) {
+        const { month, ops } = queue.current[0];
+        try {
+          const r = await call<{ rev: number; doc?: MonthDoc }>('/api/admin/ops', { month, rev: revs.current[month] ?? 0, ops });
+          queue.current.shift();
+          fails = 0;
+          revs.current[month] = r.rev;
+          if (r.doc) {
+            // ほかの管理者の変更と合わせた表に、まだ送っていない自分の変更を重ねる
+            const rest = queue.current.filter((q) => q.month === month).flatMap((q) => q.ops);
+            put({ ...live.current, [month]: applyOps(r.doc, rest) });
+            say('ほかの管理者の変更も取り込みました');
+          }
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 401) {
+            location.href = '/login';
+            return;
+          }
+          if (++fails >= 3) {
+            setSaving('failed');
+            say(`まだ保存できていません。${errText(e)}`, true);
+            return;
+          }
+          await new Promise((r) => setTimeout(r, 800 * fails));
+        }
+      }
+      setSaving('saved');
+    })().finally(() => (running.current = null));
+    return running.current;
+  }, [put, say]);
+
+  const push = useCallback((ops: Op[], remember: boolean) => {
+    const by: Record<string, Op[]> = {};
+    for (const o of ops) {
+      const m = opMonth(live.current, o);
+      if (m && live.current[m]) (by[m] ??= []).push(o);
+    }
+    const next = { ...live.current };
+    const back: Record<string, Op[]> = {};
+    for (const [m, list] of Object.entries(by)) {
+      next[m] = applyOps(next[m], list);
+      back[m] = diffOps(next[m], live.current[m]);
+      queue.current.push({ month: m, ops: list });
+    }
+    put(next);
+    if (remember && Object.keys(back).length) setUndo((u) => [...u.slice(-49), back]);
+    void pump();
+  }, [pump, put]);
+
+  const edit = useCallback((ops: Op[]) => push(ops, true), [push]);
+  const editCompat = useCallback((ops: Op[], month: string) => {
+    const next = { ...live.current, [month]: applyOps(live.current[month], ops) };
+    const back = { [month]: diffOps(next[month], live.current[month]) };
+    queue.current.push({ month, ops });
+    put(next);
+    setUndo((u) => [...u.slice(-49), back]);
+    void pump();
+  }, [pump, put]);
+
+  const flush = useCallback(async () => {
+    await pump();
+    if (queue.current.length) throw new Error('まだ保存できていない変更があります。電波を確かめて、もう一度お試しください');
+  }, [pump]);
+
+  const undo = useCallback(() => {
+    const last = undoStack[undoStack.length - 1];
+    if (!last) return;
+    setUndo((u) => u.slice(0, -1));
+    const next = { ...live.current };
+    for (const [m, ops] of Object.entries(last)) {
+      if (!next[m]) continue;
+      next[m] = applyOps(next[m], ops);
+      queue.current.push({ month: m, ops });
+    }
+    put(next);
+    void pump();
+  }, [undoStack, put, pump]);
+
+  useEffect(() => {
+    const f = (e: BeforeUnloadEvent) => {
+      if (queue.current.length) e.preventDefault();
+    };
+    addEventListener('beforeunload', f);
+    return () => removeEventListener('beforeunload', f);
+  }, []);
+
+  const value = useMemo<(Store & { editMonth: typeof editCompat }) | null>(() => {
+    if (!boot) return null;
+    return {
+      ...boot,
+      ctx: { staff: boot.staff, clients: boot.clients, docs, holidays: boot.holidays, settings: boot.settings },
+      names: buildNames(boot.staff, boot.clients),
+      rows: Object.fromEntries(boot.months.map((m) => [m.month, m])),
+      saving, canUndo: undoStack.length > 0,
+      setMonth: (m) => void flush().then(() => load(m)).catch((e) => say(errText(e), true)),
+      edit, undo, flush, editMonth: editCompat,
+      reload: async () => {
+        await flush();
+        await load(boot.month);
+      },
+    };
+  }, [boot, docs, saving, undoStack.length, edit, undo, flush, load, say, editCompat]);
+
+  if (!value) return <>{fallback(error)}</>;
+  return <C.Provider value={value}>{children}</C.Provider>;
+}
+
+/** 相性の確認など、日付のない操作を、月を決めて当てる */
+export const useEditMonth = () => (useContext(C) as Store & { editMonth: (ops: Op[], month: string) => void }).editMonth;
