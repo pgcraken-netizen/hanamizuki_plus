@@ -31,6 +31,10 @@ export interface Staff {
   homeLng: number | null;
   /** 訪問以外の時間を薄い緑で表す職員（行程表の見た目に合わせる） */
   tint: boolean;
+  /** 勤務表に行を出すか */
+  inRoster: boolean;
+  /** 勤務表での並び。0 なら行程表と同じ */
+  rosterSort: number;
   note: string;
 }
 
@@ -161,7 +165,7 @@ export interface Change {
 }
 
 export interface Names {
-  staff: Record<string, { short: string; name: string; license: License; color: string; sort: number; tint: boolean; workdays: number[]; workTo: string }>;
+  staff: Record<string, { short: string; name: string; license: License; color: string; sort: number; tint: boolean; workdays: number[]; workTo: string; inRoster?: boolean; rosterSort?: number }>;
   clients: Record<string, { name: string; color: string }>;
 }
 

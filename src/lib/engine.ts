@@ -46,7 +46,7 @@ export function offReason(ctx: Ctx, staffId: string, v: Pick<Visit, 'date' | 'st
   } else if (!s.workdays.includes(weekday(v.date))) return '勤務の曜日ではありません';
   const from = parseHm(s.workFrom);
   const to = parseHm(s.workTo);
-  if ((from !== null && v.start < from) || (to !== null && v.end > to)) return '勤務時間の外です';
+  if ((from !== null && v.start < from) || (to !== null && v.end > to + 5)) return '勤務時間の外です';
   const doc = ctx.docs[monthOf(v.date)];
   if (doc?.visits.some((o) => o.kind === 'off' && o.staffId === staffId && o.date === v.date && !ignore.has(o.id) && overlap(o, v))) return '時間外の印がある時間です';
   return null;
@@ -464,7 +464,7 @@ export function markPublished(before: MonthDoc | null, after: MonthDoc, today: s
 
 export function buildNames(staff: Staff[], clients: Client[]): Names {
   return {
-    staff: Object.fromEntries(staff.map((s) => [s.id, { short: s.short || s.name, name: s.name, license: s.license, color: s.color, sort: s.sort, tint: s.tint, workdays: s.workdays, workTo: s.workTo }])),
+    staff: Object.fromEntries(staff.map((s) => [s.id, { short: s.short || s.name, name: s.name, license: s.license, color: s.color, sort: s.sort, tint: s.tint, workdays: s.workdays, workTo: s.workTo, inRoster: s.inRoster !== false, rosterSort: s.rosterSort || 0 }])),
     clients: Object.fromEntries(clients.map((c) => [c.id, { name: c.name, color: c.color }])),
   };
 }

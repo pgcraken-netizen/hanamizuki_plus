@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { CompatCheck } from '@/components/admin/CompatCheck';
 import { KinmuView } from '@/components/admin/Kinmu';
@@ -82,7 +83,8 @@ function CopyStep() {
       <h2>先月の予定を写して、{Number(s.month.slice(5))}月の表を作ります</h2>
       <p>4週間前の同じ曜日から、時間と担当を写します。担当の方がいない訪問は「担当がまだ」になり、祝日や毎週ではない訪問には確認の印が付きます。</p>
       {!doc ? <>
-        {!src.length && <p className="pill warn" style={{ whiteSpace: 'normal' }}>写す元になる先月の表がありません。先に「設定」から今の行程表Excelを取り込むと、楽に始められます。</p>}
+        {!s.staff.length && <p className="pill info" style={{ whiteSpace: 'normal' }}>はじめての方は、<Link href="/admin/settings">設定</Link>の「控えのファイルから戻す」で、最初のデータを読み込んでください。</p>}
+        {!!s.staff.length && !src.length && <p className="pill warn" style={{ whiteSpace: 'normal' }}>写す元になる先月の表がありません。先に「設定」から今の行程表Excelを取り込むと、楽に始められます。</p>}
         <div><button type="button" className="btn" disabled={busy} onClick={() => void act('create', `${Number(s.month.slice(5))}月の表ができました`)}>{busy ? '作っています…' : `${Number(s.month.slice(5))}月の表を作る`}</button></div>
       </> : row?.publishedVersion ? <p className="pill done" style={{ alignSelf: 'flex-start' }}>もう作ってあります</p> : <>
         <p className="pill done" style={{ alignSelf: 'flex-start' }}>もう作ってあります</p>
@@ -101,6 +103,7 @@ function FixStep({ day, setDay }: { day: string; setDay: (d: string) => void }) 
   const [sel, setSel] = useState<string | null>(null);
   const [slot, setSlot] = useState<Slot | null>(null);
   const [more, setMore] = useState(false);
+  const [big, setBig] = useState(false);
   const monday = mondayOf(day);
   const week = weekDates(monday);
   const shownDay = weekday(day) === 0 ? week[5] : day;
@@ -139,10 +142,11 @@ function FixStep({ day, setDay }: { day: string; setDay: (d: string) => void }) 
           <strong style={{ fontSize: 18 }}>{view === 'day' ? jpDate(shownDay) : `${jpDate(week[0])}〜 ${dayOf(week[5])}日（${WD[6]}）`}</strong>
           <button type="button" className="btn icon" aria-label={view === 'day' ? '次の日' : '次の週'} onClick={() => setDay(addDays(view === 'day' ? shownDay : monday, step + (view === 'day' && weekday(shownDay) === 6 ? 1 : 0)))}><Icon n="right" /></button>
           <div className="grow" />
-          <button type="button" className="btn sub" onClick={fill}>担当がまだの訪問に仮で入れる</button>
+          <button type="button" className="btn sub" onClick={fill}>仮の担当を入れる</button>
           <Seg label="表示" value={view} onChange={setView} options={[['week', '1週間'], ['day', '1日']]} />
+          <Seg label="表の大きさ" value={big ? 'big' : 'fit'} onChange={(v) => setBig(v === 'big')} options={[['fit', '全体'], ['big', '大きく']]} />
         </div>
-        <Koutei docs={ctx.docs} names={names} monday={monday} days={days} selected={sel} marks={marks} onSelect={choose} onEmpty={(x) => { setSel(null); setSlot(x); }} onMove={move} />
+        <Koutei docs={ctx.docs} names={names} monday={monday} days={days} minWidth={big ? 1280 : 760} selected={sel} marks={marks} onSelect={choose} onEmpty={(x) => { setSel(null); setSlot(x); }} onMove={move} />
         <div className="legend" style={{ marginTop: 12 }}>
           {[[KIND_COLOR.visit, '訪問'], [KIND_COLOR.off, 'お休み'], [KIND_COLOR.office, '事務所・会議'], [KIND_COLOR.clerk, '書記'], [LUNCH_COLOR, '昼休み']].map(([c, t]) => <span key={t}><i style={{ background: c }} />{t}</span>)}
           <span><i style={{ border: '2px solid var(--err)' }} />担当がまだ</span><span>★ 2人目</span><span><b style={{ color: 'red' }}>赤字</b>変わった所</span>

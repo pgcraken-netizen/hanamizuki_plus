@@ -278,8 +278,8 @@ export interface KinmuSheet extends SheetModel {
 
 export function rosterStaff(doc: MonthDoc, names: Names) {
   return Object.keys(names.staff)
-    .filter((id) => doc.roster[id] && Object.keys(doc.roster[id]).length)
-    .sort((a, b) => names.staff[a].sort - names.staff[b].sort);
+    .filter((id) => names.staff[id].inRoster !== false && doc.roster[id] && Object.keys(doc.roster[id]).length)
+    .sort((a, b) => (names.staff[a].rosterSort || names.staff[a].sort) - (names.staff[b].rosterSort || names.staff[b].sort));
 }
 
 export function kinmuSheet(doc: MonthDoc, names: Names, holidays: Record<string, string>): KinmuSheet {

@@ -6,7 +6,7 @@ export const STAFF_COLORS = ['#C21A4B', '#1F6FB2', '#2E8B57', '#D97706', '#7C3AE
 export const emptyStaff = (id: string, sort: number): Staff => ({
   id, name: '', short: '', aliases: [], license: 'Ns', employment: '常勤', workdays: [1, 2, 3, 4, 5], workFrom: '8:30', workTo: '17:30',
   transport: '車', vehicleId: '', color: STAFF_COLORS[sort % STAFF_COLORS.length], sort, startDate: '', endDate: '', leaves: [],
-  homeAddress: '', homeLat: null, homeLng: null, tint: false, note: '',
+  homeAddress: '', homeLat: null, homeLng: null, tint: false, inRoster: true, rosterSort: 0, note: '',
 });
 
 export const emptyClient = (id: string, sort: number): Client => ({

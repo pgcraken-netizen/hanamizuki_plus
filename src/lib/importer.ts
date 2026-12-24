@@ -55,6 +55,9 @@ const isGreen = (f: Fill) => ['00FF00', '17E707', '5EFE71', '69F370', '92D050', 
 const isSupport = (f: Fill) => /^t8\/0\.8/.test(f);
 const isPlain = (f: Fill) => f === '' || f === 'FFFFFF' || /^t0\//.test(f) || isSupport(f) || isBlue(f) || ['FFFF00', 'FF99FF'].includes(f);
 
+/** このアプリから出した Excel の色を、今の行程表の色の書き方に読み替える */
+const OWN: Record<string, Fill> = { D9D9D9: 't0/-0.15', DEEBF7: 't8/0.8' };
+
 const OLD_GRID = Array.from({ length: 24 + 27 + 1 }, (_, i) => DAY_START + i * 10);
 const NEW_GRID: number[] = [];
 for (let t = DAY_START; t <= DAY_END; t += t >= 780 && t < 930 ? 5 : 10) NEW_GRID.push(t);
@@ -75,7 +78,7 @@ export async function parseKouteihyo(buf: ArrayBuffer | Uint8Array, today: strin
     const th = attr(tag, 'theme');
     return th !== undefined ? `t${th}/${Number(attr(tag, 'tint') ?? 0).toFixed(2)}` : '';
   };
-  const fills = [...block('fills').matchAll(/<fill\b[^>]*>([\s\S]*?)<\/fill>/g)].map((m) => (/patternType="solid"/.test(m[1]) ? color(/<fgColor\b[^>]*>/.exec(m[1])?.[0]) : ''));
+  const fills = [...block('fills').matchAll(/<fill\b[^>]*>([\s\S]*?)<\/fill>/g)].map((m) => (/patternType="solid"/.test(m[1]) ? OWN[color(/<fgColor\b[^>]*>/.exec(m[1])?.[0])] ?? color(/<fgColor\b[^>]*>/.exec(m[1])?.[0]) : ''));
   const fonts = [...block('fonts').matchAll(/<font\b[^>]*?(?:\/>|>([\s\S]*?)<\/font>)/g)].map((m) => color(/<color\b[^>]*>/.exec(m[1] ?? '')?.[0]));
   const xfs = [...block('cellXfs').matchAll(/<xf\b[^>]*>/g)].map((m) => ({ fill: fills[Number(attr(m[0], 'fillId') ?? 0)] ?? '', red: fonts[Number(attr(m[0], 'fontId') ?? 0)] === 'FF0000' }));
 

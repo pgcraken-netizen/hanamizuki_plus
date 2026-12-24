@@ -1,4 +1,4 @@
-import { emptyClient, emptyDoc } from './defaults';
+import { KIND_COLOR, emptyClient, emptyDoc } from './defaults';
 import { defaultCell, isActive } from './engine';
 import type { ImportWeek } from './importer';
 import { importDates } from './importer';
@@ -79,6 +79,8 @@ export function applyWeeks(weeks: ImportWeek[], staff: Staff[], clients: Client[
         }
         if (!c.color && ['#FFFF00', '#FF99FF'].includes(it.color) && newClients.includes(c)) c.color = it.color;
         v.clientId = c.id;
+        // その利用者様のいつもの色と違うマスは、その訪問だけの色として残す
+        if (!it.support && !it.lost && it.color !== c.color && (it.color || c.color)) v.color = it.color || KIND_COLOR.visit;
         count++;
       } else {
         if (it.text) v.title = it.text;

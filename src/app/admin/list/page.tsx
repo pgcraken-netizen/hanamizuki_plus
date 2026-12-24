@@ -117,11 +117,13 @@ function StaffForm({ value, busy, onSave, onClose }: { value: Staff; busy: boole
         <label className="f">移動手段<input type="text" value={v.transport} onChange={(e) => set({ transport: e.target.value })} placeholder="自由に書けます" /></label>
         <label className="f">おもに使う社有車<select value={v.vehicleId} onChange={(e) => set({ vehicleId: e.target.value })}><option value="">なし</option>{vehicles.map((x) => <option key={x.id} value={x.id}>{x.number} {x.plate}</option>)}</select></label>
         <label className="f">地図の色<input type="color" value={v.color} onChange={(e) => set({ color: e.target.value })} /></label>
-        <label className="f">並び順<input type="number" value={v.sort} onChange={(e) => set({ sort: Number(e.target.value) })} /></label>
+        <label className="f">行程表の並び順<input type="number" value={v.sort} onChange={(e) => set({ sort: Number(e.target.value) })} /></label>
+        <label className="f">勤務表の並び順（0なら行程表と同じ）<input type="number" min={0} value={v.rosterSort ?? 0} onChange={(e) => set({ rosterSort: Number(e.target.value) })} /></label>
       </div>
       <label className="f">自宅の住所（管理者の地図だけに出ます）<span className="row" style={{ flexWrap: 'nowrap' }}><input type="text" value={v.homeAddress} onChange={(e) => set({ homeAddress: e.target.value, homeLat: null, homeLng: null })} />{search}</span></label>
       <Terms v={v} set={set} words={['入職した日', '退職する日']} />
       <Aliases v={v.aliases} set={(aliases) => set({ aliases })} />
+      <label className="check"><input type="checkbox" checked={v.inRoster !== false} onChange={(e) => set({ inRoster: e.target.checked })} />勤務表に出す</label>
       <label className="check"><input type="checkbox" checked={v.tint} onChange={(e) => set({ tint: e.target.checked })} />行程表の空き時間を薄い緑にする</label>
       <label className="f">メモ（管理者だけ）<textarea value={v.note} onChange={(e) => set({ note: e.target.value })} placeholder="自由に書けます" /></label>
     </Shell>

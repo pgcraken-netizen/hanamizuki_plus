@@ -39,7 +39,7 @@ export function buildStaffView(pubs: Publication[], places: StaffView['places'],
   const names: Names = { staff: {}, clients: {} };
   const used = new Set(pubs.flatMap((p) => p.doc.visits.map((v) => v.clientId)));
   for (const p of [...pubs].sort((a, b) => a.month.localeCompare(b.month))) {
-    for (const [id, s] of Object.entries(p.names.staff)) if (p.doc.roster[id]) names.staff[id] = { short: s.short, name: s.name, license: s.license, color: s.color, sort: s.sort, tint: s.tint, workdays: s.workdays, workTo: s.workTo };
+    for (const [id, s] of Object.entries(p.names.staff)) if (p.doc.roster[id]) names.staff[id] = { short: s.short, name: s.short, license: s.license, color: s.color, sort: s.sort, tint: s.tint, workdays: s.workdays, workTo: s.workTo, inRoster: s.inRoster, rosterSort: s.rosterSort };
     for (const [id, c] of Object.entries(p.names.clients)) if (used.has(id)) names.clients[id] = { name: c.name, color: c.color };
   }
   return {
