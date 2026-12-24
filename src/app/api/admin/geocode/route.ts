@@ -1,6 +1,8 @@
 import { requireAdmin } from '@/server/auth';
 import { HttpError, api } from '@/server/http';
 
+const CITY_ONLY = /^(?:.{2,3}[都道府県])?(?:[^市区町村郡]+郡[^市区町村]+[町村]|[^市]+市|[^市区]+区)?$/;
+
 /** 住所から地図の場所を探す（国土地理院）。町名までの住所は、町の中心あたりになる */
 export const GET = api(async (req) => {
   await requireAdmin();
@@ -22,5 +24,7 @@ export const GET = api(async (req) => {
     return i;
   };
   const best = (Array.isArray(list) ? list : []).sort((a, b) => same(b.properties.title) - same(a.properties.title))[0];
+  // 町名が見つからず市の中心が返ったときは、まちがった場所に立てずに「見つからない」とする
+  if (best && best.properties.title.length < q.length && CITY_ONLY.test(best.properties.title)) return { found: null };
   return best ? { found: { lat: best.geometry.coordinates[1], lng: best.geometry.coordinates[0], title: best.properties.title } } : { found: null };
 });
