@@ -122,9 +122,10 @@ async function putAll({ staff, clients, vehicles }: Batch, by: string) {
   });
 }
 
-export async function savePins(pins: { id: string; lat: number; lng: number }[]) {
+/** 地図の場所を入れる。address が付くもの（自動で探したもの）は、人が直した場所を上書きしない */
+export async function savePins(pins: { id: string; lat: number; lng: number; address?: string }[]) {
   await tx(async (c) => {
-    for (const p of pins) await c.query("update hana.clients set data = data || jsonb_build_object('lat', $2::float8, 'lng', $3::float8), updated_at = now() where id = $1", [p.id, p.lat, p.lng]);
+    for (const p of pins) await c.query("update hana.clients set data = data || jsonb_build_object('lat', $2::float8, 'lng', $3::float8), updated_at = now() where id = $1 and ($4::text is null or (data->>'lat' is null and data->>'address' = $4))", [p.id, p.lat, p.lng, p.address ?? null]);
   });
 }
 

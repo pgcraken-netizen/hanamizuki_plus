@@ -19,6 +19,8 @@ interface Boot {
   published: Record<string, MonthDoc>;
 }
 
+interface Place { id: string; lat: number; lng: number }
+
 interface Store extends Boot {
   ctx: Ctx;
   names: Names;
@@ -30,6 +32,12 @@ interface Store extends Boot {
   edit: (ops: Op[]) => void;
   undo: () => void;
   reload: () => Promise<void>;
+  /** 住所から地図の場所を探しているところ。failed は住所検索につながらなかったとき */
+  finding: { done: number; total: number; failed: boolean };
+  /** 見つからなかった方も含めて、もう一度探す */
+  findAgain: () => void;
+  /** 地図の場所を画面に反映する（保存は呼ぶ側） */
+  setPlaces: (pins: Place[]) => void;
   /** まだ送っていない変更を送り終えるまで待つ */
   flush: () => Promise<void>;
 }
@@ -53,6 +61,11 @@ export function StoreProvider({ children, fallback }: { children: ReactNode; fal
   const put = useCallback((d: Record<string, MonthDoc>) => {
     live.current = d;
     setDocs(d);
+  }, []);
+
+  const setPlaces = useCallback((pins: Place[]) => {
+    const by = new Map(pins.map((p) => [p.id, p]));
+    setBoot((b) => b && { ...b, clients: b.clients.map((c) => { const p = by.get(c.id); return p ? { ...c, lat: p.lat, lng: p.lng } : c; }) });
   }, []);
 
   const load = useCallback(async (month?: string) => {
@@ -82,6 +95,52 @@ export function StoreProvider({ children, fallback }: { children: ReactNode; fal
     }
   }, [put]);
   useEffect(() => void load(), [load]);
+
+  // 住所があって地図の場所がない方を、裏で自動で探す。住所の検索は国土地理院で、住所だけを送る
+  const [finding, setFinding] = useState<Store['finding']>({ done: 0, total: 0, failed: false });
+  const tried = useRef(new Set<string>());
+  const seeking = useRef(false);
+  const [round, setRound] = useState(0);
+  const clients = boot?.clients;
+  useEffect(() => {
+    if (!clients || seeking.current) return;
+    const by = new Map<string, string[]>();
+    for (const c of clients) if (c.address && c.lat === null && !tried.current.has(c.address)) by.set(c.address, [...(by.get(c.address) ?? []), c.id]);
+    if (!by.size) return;
+    seeking.current = true;
+    void (async () => {
+      const all = [...by];
+      let done = 0;
+      let failed = false;
+      setFinding({ done, total: all.length, failed });
+      for (let i = 0; i < all.length && !failed; i += 6) {
+        const part = all.slice(i, i + 6);
+        try {
+          const got = (await Promise.all(part.map(async ([address, ids]) => {
+            const { found } = await call<{ found: { lat: number; lng: number } | null }>(`/api/admin/geocode?q=${encodeURIComponent(address)}`);
+            return found ? ids.map((id) => ({ id, lat: found.lat, lng: found.lng, address })) : [];
+          }))).flat();
+          if (got.length) await call('/api/admin/entity', { pins: got }, 'PUT');
+          for (const [address] of part) tried.current.add(address);
+          setPlaces(got);
+        } catch {
+          failed = true;
+          // つながらないときに繰り返さない。「もう一度探す」か、開き直しで再開する
+          for (const [address] of all) tried.current.add(address);
+        }
+        done += part.length;
+        if (!failed) setFinding({ done, total: all.length, failed });
+      }
+      seeking.current = false;
+      setFinding({ done: 0, total: 0, failed });
+      // 探しているあいだに増えた方がいれば、続けて探す
+      setRound((n) => n + 1);
+    })();
+  }, [clients, round, setPlaces]);
+  const findAgain = useCallback(() => {
+    tried.current.clear();
+    setRound((n) => n + 1);
+  }, []);
 
   const pump = useCallback(() => {
     if (running.current) return running.current;
@@ -181,7 +240,7 @@ export function StoreProvider({ children, fallback }: { children: ReactNode; fal
       ctx: { staff: boot.staff, clients: boot.clients, docs, holidays: boot.holidays, settings: boot.settings },
       names: buildNames(boot.staff, boot.clients),
       rows: Object.fromEntries(boot.months.map((m) => [m.month, m])),
-      saving, canUndo: undoStack.length > 0,
+      saving, canUndo: undoStack.length > 0, finding, findAgain, setPlaces,
       setMonth: (m) => void flush().then(() => load(m)).catch((e) => say(errText(e), true)),
       edit, undo, flush, editMonth: editCompat,
       reload: async () => {
@@ -189,7 +248,7 @@ export function StoreProvider({ children, fallback }: { children: ReactNode; fal
         await load(boot.month);
       },
     };
-  }, [boot, docs, saving, undoStack.length, edit, undo, flush, load, say, editCompat]);
+  }, [boot, docs, saving, undoStack.length, edit, undo, flush, load, say, editCompat, finding, findAgain, setPlaces]);
 
   if (!value) return <>{fallback(error)}</>;
   return <C.Provider value={value}>{children}</C.Provider>;

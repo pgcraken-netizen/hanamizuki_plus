@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { MapView, dayRows, visitPins, type Pin } from '@/components/VisitMap';
 import { Icon, Modal, Seg, call, copyText, useBusy, useSay } from '@/components/ui';
 import { diffDocs, warningsFor, type Warning } from '@/lib/engine';
@@ -87,7 +88,7 @@ export function ReviewStep({ day, setDay, goto }: { day: string; setDay: (d: str
         <div className={`duo${view === 'day' ? ' wide' : ''}`}>
           <div className="col tight">
             <h3>訪問先の地図</h3>
-            <MapView pins={pins} />
+            <MapView pins={pins} note={s.finding.total > 0 ? <>住所から場所を探しています　{s.finding.done} / {s.finding.total}</> : missing.length > 0 && !pins.some((p) => p.kind === 'visit') ? <>地図の場所がまだ入っていません<Link className="btn sub" href="/admin/map">訪問マップで確かめる</Link></> : null} />
             <p className="mut">ピンの色は担当の職員です。{view === 'day' ? '番号は回る順です。' : '数字は訪問の回数です。'}{changedIds.size > 0 && '赤い縁は、前の版から変わった訪問です。'}{missing.length > 0 && `　地図の場所がまだの方：${missing.length}名`}</p>
           </div>
           <div className="col tight">

@@ -1,6 +1,6 @@
 'use client';
 import type * as L from 'leaflet';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { surnameInitial } from '@/lib/names';
 import { hm } from '@/lib/time';
 import type { Names, Visit } from '@/lib/types';
@@ -10,13 +10,18 @@ export interface Pin { key: string; lat: number; lng: number; color: string; big
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 function html(p: Pin) {
-  if (p.kind === 'home') return `<div class="pin"><svg viewBox="0 0 34 42"><path d="M3 18 17 5l14 13v15H3z" fill="#fff" stroke="${p.color}" stroke-width="3.5" stroke-linejoin="round"/></svg><b style="color:${p.color};top:18px">${esc(p.big)}</b></div>`;
-  if (p.kind === 'station') return `<div class="pin"><svg viewBox="0 0 34 42"><circle cx="17" cy="21" r="14" fill="#fff" stroke="#C21A4B" stroke-width="3"/></svg><img src="/flower.png" alt="" style="position:absolute;left:5px;top:10px;width:24px"></div>`;
+  if (p.kind === 'home') return `<div class="pin"><svg viewBox="0 0 34 42"><path d="M3 18 17 5l14 13v15H3z" fill="#fff" stroke="${p.color}" stroke-width="3.5" stroke-linejoin="round"/></svg><b style="color:${p.color};top:23px">${esc(p.big)}</b></div>`;
+  if (p.kind === 'station') return `<div class="pin"><svg viewBox="0 0 34 42"><circle cx="17" cy="21" r="14" fill="#fff" stroke="#C21A4B" stroke-width="3"/></svg><img src="/flower.png" alt="" class="fl"></div>`;
   return `<div class="pin"><svg viewBox="0 0 34 42"><path d="M17 41C17 41 32 26 32 16A15 15 0 0 0 2 16C2 26 17 41 17 41z" fill="${p.color}" stroke="${p.ring ? '#c4160a' : '#fff'}" stroke-width="${p.ring ? 4 : 2}"/></svg><b>${esc(p.big)}<small>${esc(p.small ?? '')}</small></b></div>`;
 }
 
+/** ピンの大きさ（図は 34×42 で描いてある） */
+const W = 42;
+const H = 52;
+const K = W / 34;
+
 /** 国土地理院の地図に、訪問先のピンを立てる */
-export function MapView({ pins, onDrag, onPick }: { pins: Pin[]; onDrag?: (id: string, lat: number, lng: number) => void; onPick?: (p: Pin) => void }) {
+export function MapView({ pins, onDrag, onPick, note }: { pins: Pin[]; note?: ReactNode; onDrag?: (id: string, lat: number, lng: number) => void; onPick?: (p: Pin) => void }) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<{ L: typeof L; map: L.Map; layer: L.LayerGroup } | null>(null);
   const [ready, setReady] = useState(false);
@@ -46,6 +51,8 @@ export function MapView({ pins, onDrag, onPick }: { pins: Pin[]; onDrag?: (id: s
     const m = map.current;
     if (!m || !ready) return;
     m.layer.clearLayers();
+    // ピンが多いときは、重なりを減らすため少し小さくする
+    m.map.getContainer().classList.toggle('many', pins.length > 60);
     // 同じ場所のピンは、少しずつずらして全部見えるようにする
     const at = new Map<string, number>();
     const total = new Map<string, number>();
@@ -56,10 +63,10 @@ export function MapView({ pins, onDrag, onPick }: { pins: Pin[]; onDrag?: (id: s
       const i = at.get(k) ?? 0;
       at.set(k, i + 1);
       const n = total.get(k)!;
-      const r = n > 1 ? 12 + n * 2 : 0;
+      const r = n > 1 ? 14 + n * 3 : 0;
       const a = (i / n) * Math.PI * 2;
       const mk = m.L.marker([p.lat, p.lng], {
-        icon: m.L.divIcon({ className: '', html: html(p), iconSize: [34, 42], iconAnchor: [17 - Math.cos(a) * r, (p.kind === 'visit' ? 41 : 21) - Math.sin(a) * r] }),
+        icon: m.L.divIcon({ className: '', html: html(p), iconSize: [W, H], iconAnchor: [W / 2 - Math.cos(a) * r, (p.kind === 'visit' ? 41 : 21) * K - Math.sin(a) * r] }),
         opacity: p.dim ? 0.25 : 1, zIndexOffset: p.dim ? -500 : p.kind === 'visit' ? 100 : 0, draggable: !!(cb.current.onDrag && p.dragId), title: p.tip, alt: p.tip, keyboard: true,
       });
       mk.bindTooltip(esc(p.tip));
@@ -70,11 +77,16 @@ export function MapView({ pins, onDrag, onPick }: { pins: Pin[]; onDrag?: (id: s
     const key = pins.map((p) => p.key).join();
     if (pins.length && fitted.current !== key) {
       fitted.current = key;
-      m.map.fitBounds(m.L.latLngBounds(pins.map((p) => [p.lat, p.lng] as [number, number])).pad(0.15), { maxZoom: 14, animate: false });
+      m.map.fitBounds(m.L.latLngBounds(pins.map((p) => [p.lat, p.lng] as [number, number])).pad(0.05), { maxZoom: 14, animate: false, paddingTopLeft: [30, 58], paddingBottomRight: [30, 24] });
     }
   }, [pins, ready]);
 
-  return <div ref={el} className="mapbox" role="region" aria-label="地図" />;
+  return (
+    <div className="mapwrap">
+      <div ref={el} className="mapbox" role="region" aria-label="地図" />
+      {note && <div className="mapnote" role="status">{note}</div>}
+    </div>
+  );
 }
 
 export interface DayRow { id: string; name: string; color: string; visits: Visit[] }
