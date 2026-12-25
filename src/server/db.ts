@@ -73,6 +73,13 @@ async function ready() {
   await g.__hanaReady;
 }
 
+/** 表を作らずに、つながった先の様子だけを見る。other は、このアプリ以外の表の数 */
+export async function peek(): Promise<{ ready: boolean; other: number }> {
+  const [r] = (await pool().query(`select to_regclass('hana.admins') is not null as made,
+    (select count(*)::int from information_schema.tables where table_schema = 'public') as other`)).rows as { made: boolean; other: number }[];
+  return { other: r.other, ready: r.made && (await pool().query('select 1 from hana.admins limit 1')).rows.length > 0 };
+}
+
 export async function q<T = Record<string, unknown>>(sql: string, args: unknown[] = []): Promise<T[]> {
   await ready();
   return (await pool().query(sql, args)).rows as T[];
