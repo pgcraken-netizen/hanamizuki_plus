@@ -42,7 +42,7 @@ export function CompatCheck({ month }: { month: string }) {
       {!shown.length && <div className="card row"><img src="/flower.png" alt="" width={48} /><strong>{filter === 'hold' ? '保留の方はいません' : find ? '見つかりませんでした' : clients.length ? '確認が終わりました。おつかれさまでした' : 'この月の訪問がまだありません'}</strong></div>}
       {shown.map((c) => {
         const now = doc.compat[c.id];
-        const last = lastCompat(ctx.docs, c.id, month);
+        const last = lastCompat(ctx.docs, c.id, month) ?? (c.given ? { month: '', value: c.given } : null);
         const value = now ?? last?.value;
         return (
           <section className="card col tight" key={c.id} style={{ padding: '14px 18px' }}>
@@ -60,11 +60,11 @@ export function CompatCheck({ month }: { month: string }) {
               <CompatEdit staff={staff} value={value} onSave={(ok, memo) => save(c, ok, memo)} onCancel={() => setOpen(null)} />
             ) : value ? (
               <p>
-                {!now && <span className="mut">{last ? `${jpMonth(last.month)}：` : ''}</span>}
+                {!now && <span className="mut">{last ? (last.month ? `${jpMonth(last.month)}：` : 'Excelの相性表：') : ''}</span>}
                 <strong>○</strong> {staff.filter((s) => value.ok[s.id] === 'ok').map((s) => s.short).join('・') || 'なし'}　<strong>×</strong> {staff.filter((s) => value.ok[s.id] === 'ng').map((s) => s.short).join('・') || 'なし'}
                 {staff.some((s) => !value.ok[s.id]) && <span className="mut">　空欄 {staff.filter((s) => !value.ok[s.id]).map((s) => s.short).join('・')}</span>}
                 {value.memo && <><br /><span className="mut">メモ：{value.memo}</span></>}
-                {!now && last && <><br />先月と同じでいいですか？</>}
+                {!now && last && <><br />{last.month ? '先月と同じでいいですか？' : 'Excelの相性表と同じでいいですか？'}</>}
                 {staff.filter((s) => value.ok[s.id] === 'ok').length === 1 && <><br /><span className="pill warn">交代要員がいません</span></>}
               </p>
             ) : <p className="mut">前の記録がありません。空欄から選んでください。</p>}

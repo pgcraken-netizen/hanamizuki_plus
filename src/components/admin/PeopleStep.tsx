@@ -6,6 +6,7 @@ import { personState, type PersonState } from '@/lib/month';
 import { newId } from '@/lib/names';
 import { WD, addDays, addMonths, daysIn, stampJst } from '@/lib/time';
 import type { Client, Staff } from '@/lib/types';
+import { ImportRoster } from './ImportRoster';
 import { ClientForm, FREQ, LIC, StaffForm, useSaveEntity } from './PeopleForms';
 import { useEditMonth, useStore } from './store';
 
@@ -26,6 +27,7 @@ export function PeopleStep({ kind, month }: { kind: Kind; month: string }) {
   const [find, setFind] = useState('');
   const [open, setOpen] = useState<Staff | Client | null>(null);
   const [form, setForm] = useState<Staff | Client | null>(null);
+  const [load, setLoad] = useState(false);
   const last = s.ctx.docs[addMonths(month, -1)];
   const people = useMemo(() => {
     const count = new Map<string, number>();
@@ -69,6 +71,7 @@ export function PeopleStep({ kind, month }: { kind: Kind; month: string }) {
       <div className="row">
         <p className="grow">{w.lead}</p>
         <input type="search" aria-label={`${w.who}を探す`} placeholder="お名前で探す" style={{ width: 200 }} value={find} onChange={(e) => setFind(e.target.value)} />
+        <button type="button" className="btn sub" onClick={() => setLoad(true)}><Icon n="table" size={18} />Excelの名簿から直す</button>
         <button type="button" className="btn sub" onClick={add}><Icon n="plus" size={18} w={2.4} />{w.add}</button>
       </div>
       <section className="card">
@@ -78,9 +81,10 @@ export function PeopleStep({ kind, month }: { kind: Kind; month: string }) {
       <section className="card">
         <h2>先月と同じ　{same.length}{w.unit}</h2>
         <ul className="people two">{same.map(row)}</ul>
-        {!people.length && <p>まだ登録がありません。「{w.add}」から始めてください。</p>}
+        {!people.length && <p>まだ登録がありません。「{w.add}」か「Excelの名簿から直す」から始めてください。</p>}
       </section>
       {stamp ? <p className="pill done" style={{ alignSelf: 'flex-start', whiteSpace: 'normal' }}><Icon n="check" size={16} />{stampJst(stamp.at)}に{stamp.by}さんが、この{nowCount}{w.unit}で確認しました</p> : null}
+      {load && <ImportRoster start={kind} onClose={() => setLoad(false)} />}
       {open && <Quick kind={kind} p={open} month={month} busy={busy} held={hold[open.id]?.memo} onClose={() => setOpen(null)}
         onHold={(memo) => { holdOp(open.id, memo); setOpen(null); }} onDetail={() => { setForm(open); setOpen(null); }} onSave={(p) => save(kind, p, () => setOpen(null))} />}
       {form && kind === 'staff' && <StaffForm value={form as Staff} busy={busy} onClose={() => setForm(null)} onSave={(v) => save('staff', v, () => setForm(null))} />}

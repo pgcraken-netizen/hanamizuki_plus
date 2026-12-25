@@ -65,6 +65,8 @@ export interface Client {
   leaves: Period[];
   sort: number;
   note: string;
+  /** 相性表のExcelから読んだ○×。③で「先月の内容」の代わりに見せるだけで、押すまで確定しない */
+  given?: Compat | null;
 }
 
 export interface Vehicle {

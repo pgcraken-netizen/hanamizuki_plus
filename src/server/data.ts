@@ -84,26 +84,42 @@ export const getVehicles = (run?: Q) => list<Vehicle & { sort?: number }>('vehic
 
 const put = (run: Q, kind: Kind, id: string, data: unknown) => run(`insert into hana.${kind} (id, data) values ($1, $2) on conflict (id) do update set data = $2, updated_at = now()`, [id, data]);
 
+export interface Batch { staff: Staff[]; clients: Client[]; vehicles: Vehicle[] }
+
 export async function saveEntity(kind: Kind, data: Staff | Client | Vehicle, by: string) {
   await dailyBackup();
+  const changed = await putAll({ staff: [], clients: [], vehicles: [], [kind]: [data] }, by);
+  await audit(by, `名簿を変更（${kind}）`, data.id);
+  return changed;
+}
+
+/** Excel から読んだ名簿をまとめて入れる。全部入るか、何も変わらないかのどちらか */
+export async function saveRoster(batch: Batch, by: string) {
+  await dailyBackup('名簿をExcelから入れる前');
+  const changed = await putAll(batch, by);
+  await audit(by, '名簿をExcelから登録', `職員${batch.staff.length}・利用者様${batch.clients.length}・車${batch.vehicles.length}`);
+  return changed;
+}
+
+async function putAll({ staff, clients, vehicles }: Batch, by: string) {
   const today = todayJst();
-  const changed = await tx(async (c) => {
+  return tx(async (c) => {
     const run = on(c);
-    await put(run, kind, data.id, data);
-    if (kind === 'vehicles') return [];
+    for (const x of staff) await put(run, 'staff', x.id, x);
+    for (const x of clients) await put(run, 'clients', x.id, x);
+    for (const x of vehicles) await put(run, 'vehicles', x.id, x);
+    if (!staff.length && !clients.length) return [];
     // 在籍やお休み期間の変更を、今日からあとの作成中の表に反映する
     const rows = await run<{ month: string; doc: MonthDoc }>('select month, doc from hana.months where month >= $1 order by month for update', [monthOf(today)]);
     const out: string[] = [];
     for (const r of rows) {
-      const next = kind === 'staff' ? syncStaff(r.doc, data as Staff, today) : syncClient(r.doc, data as Client, today);
+      const next = clients.reduce((d, x) => syncClient(d, x, today), staff.reduce((d, x) => syncStaff(d, x, today), r.doc));
       if (next === r.doc) continue;
       await run('update hana.months set doc = $2, rev = rev + 1, updated_at = now(), updated_by = $3 where month = $1', [r.month, next, by]);
       out.push(r.month);
     }
     return out;
   });
-  await audit(by, `名簿を変更（${kind}）`, data.id);
-  return changed;
 }
 
 export async function savePins(pins: { id: string; lat: number; lng: number }[]) {

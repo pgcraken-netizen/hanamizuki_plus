@@ -10,7 +10,7 @@ export const emptyStaff = (id: string, sort: number): Staff => ({
 });
 
 export const emptyClient = (id: string, sort: number): Client => ({
-  id, name: '', aliases: [], postal: '', address: '', lat: null, lng: null, rules: [], color: '', startDate: '', endDate: '', leaves: [], sort, note: '',
+  id, name: '', aliases: [], postal: '', address: '', lat: null, lng: null, rules: [], color: '', startDate: '', endDate: '', leaves: [], sort, note: '', given: null,
 });
 
 export const emptyVehicle = (id: string): Vehicle => ({ id, number: '', plate: '', staffId: '', active: true, note: '', oil: [] });

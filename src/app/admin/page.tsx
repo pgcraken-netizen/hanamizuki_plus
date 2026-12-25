@@ -5,6 +5,7 @@ import { CompatCheck } from '@/components/admin/CompatCheck';
 import { MakeStep } from '@/components/admin/MakeStep';
 import { PeopleStep } from '@/components/admin/PeopleStep';
 import { ImportKoutei } from '@/components/admin/ImportKoutei';
+import { ImportRoster } from '@/components/admin/ImportRoster';
 import { ReviewStep } from '@/components/admin/ReviewStep';
 import { useEditMonth, useStore } from '@/components/admin/store';
 import { Icon, Modal, call, useBusy, type IconName } from '@/components/ui';
@@ -31,6 +32,7 @@ export default function Page() {
   const row = rows[month];
   const [step, setStep] = useState<Step | null>(null);
   const [out, setOut] = useState(false);
+  const [load, setLoad] = useState<'roster' | 'weeks' | null>(null);
   const [date, setDate] = useState<string | null>(null);
   const [spot, setSpot] = useState<{ n: number; visit: string | null }>({ n: 0, visit: null });
 
@@ -97,7 +99,7 @@ export default function Page() {
           {!doc.prep && <button type="button" className="btn sub" onClick={() => setOut(true)}><Icon n="out" />Excelなどで出す</button>}
         </>}
       </div>
-      {!doc ? <Start /> : <>
+      {!doc ? <Start setLoad={setLoad} /> : <>
         <ol className="flow">
           {STEPS.map(([k, t], n) => (
             <li key={k}><button type="button" className={mark(k)} aria-current={now === k ? 'step' : undefined} disabled={k === 'review' && !!doc.prep} onClick={() => move(k)}>
@@ -117,6 +119,8 @@ export default function Page() {
           {!(now === 'make' && doc.prep) && <button type="button" className="btn" onClick={next}>{nextLabel}<Icon n="right" size={18} /></button>}
         </div>}
       </>}
+      {load === 'roster' && <ImportRoster onClose={() => setLoad(null)} onNext={() => setLoad('weeks')} />}
+      {load === 'weeks' && <ImportKoutei onClose={() => setLoad(null)} />}
       {out && <OutputModal day={day} onClose={() => setOut(false)} />}
     </>
   );
@@ -140,21 +144,19 @@ function Todo({ list }: { list: { mark: Mark; text: string; act: string; on?: ()
 }
 
 /** まだ何もない月の入り口。5つの手順を見せてから始める */
-function Start() {
+function Start({ setLoad }: { setLoad: (k: 'roster' | 'weeks') => void }) {
   const s = useStore();
   const [busy, run] = useBusy();
-  const [load, setLoad] = useState(false);
   const n = Number(s.month.slice(5));
   const src = [addMonths(s.month, -1), addMonths(s.month, -2)].some((m) => s.allMonths.includes(m));
   return (
     <section className="card col" style={{ maxWidth: 760 }}>
       <h2>{n}月のシフトを、5つの手順でつくります</h2>
       <ol className="intro">{STEPS.map(([k, t, icon, d]) => <li key={k}><i><Icon n={icon} /></i><span><b>{t}</b><br /><span className="mut">{d}</span></span></li>)}</ol>
-      {!s.staff.length ? <p className="pill info" style={{ whiteSpace: 'normal', display: 'block' }}>はじめての方は、<Link href="/admin/settings">設定</Link>の「控えのファイルから戻す」で最初のデータを読み込むか、<Link href="/admin/list">名簿</Link>で職員を登録してください。</p>
-        : !src && <div className="row notice"><Icon n="table" /><p className="grow"><em className="mk todo">未実施</em>　もとになる先月の表がありません。先に今の行程表Excelを読み込むと、楽に始められます。</p><button type="button" className="btn sub" onClick={() => setLoad(true)}>行程表Excelを読み込む</button></div>}
+      {!s.staff.length ? <div className="row notice"><Icon n="people" /><p className="grow"><em className="mk todo">未実施</em>　はじめに名簿が必要です。過去のExcel（名簿・行程表・出勤簿など）を選ぶと、まとめて登録できます。<br /><span className="mut">控えのファイルをお持ちの方は、<Link href="/admin/settings">設定</Link>の「控えのファイルから戻す」が早いです。</span></p><button type="button" className="btn" onClick={() => setLoad('roster')}>過去のExcelから名簿をつくる</button></div>
+        : !src && <div className="row notice"><Icon n="table" /><p className="grow"><em className="mk todo">未実施</em>　もとになる先月の表がありません。先に今の行程表Excelを読み込むと、楽に始められます。</p><button type="button" className="btn sub" onClick={() => setLoad('weeks')}>行程表Excelを読み込む</button></div>}
       <button type="button" className="btn big" disabled={busy || !s.staff.length} onClick={() => void run(async () => { await s.flush(); await call('/api/admin/month', { action: 'create', month: s.month }); await s.reload(); })}>{busy ? '準備しています…' : `${n}月のシフトづくりを始める`}</button>
       <p className="mut">途中でやめても、続きから始められます。</p>
-      {load && <ImportKoutei onClose={() => setLoad(false)} />}
     </section>
   );
 }

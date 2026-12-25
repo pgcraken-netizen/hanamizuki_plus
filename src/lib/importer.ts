@@ -75,14 +75,17 @@ function wrongFile(text: string): string {
   return '行程表のシートが見つかりませんでした。7行目に「9時」「10時」と時刻が並んでいるExcelを選んでください';
 }
 
-export async function readKouteihyo(buf: ArrayBuffer | Uint8Array, today: string): Promise<ImportFile> {
+export interface Book { sheets: { title: string; xml: string }[]; shared: string[]; xfs: { fill: string; red: boolean }[] }
+
+/** Excelを開いて、シートの中身と色を取り出す */
+export async function openBook(buf: ArrayBuffer | Uint8Array): Promise<Book> {
   const head = new Uint8Array(buf instanceof Uint8Array ? buf.slice(0, 2) : buf.slice(0, 2));
   if (head[0] === 0x1f && head[1] === 0x8b) throw new Error('これは控えのファイルのようです。「設定」の「控えのファイルから戻す」で読み込んでください');
   if (head[0] === 0xd0 && head[1] === 0xcf) throw new Error('古い形式のExcel（.xls）か、パスワード付きのExcelのようです。Excelで開き、パスワードなしの「.xlsx」で保存し直してください');
-  const zip = await JSZip.loadAsync(buf).catch(() => { throw new Error('Excelとして読めませんでした。行程表のExcel（.xlsx）を選んでください'); });
+  const zip = await JSZip.loadAsync(buf).catch(() => { throw new Error('Excelとして読めませんでした。Excel（.xlsx）のファイルを選んでください'); });
   const read = async (p: string) => (await zip.file(p)?.async('string')) ?? '';
   const wb = await read('xl/workbook.xml');
-  if (!wb) throw new Error('Excelとして読めませんでした。行程表のExcel（.xlsx）を選んでください');
+  if (!wb) throw new Error('Excelとして読めませんでした。Excel（.xlsx）のファイルを選んでください');
   const rels = new Map([...(await read('xl/_rels/workbook.xml.rels')).matchAll(/<Relationship\b[^>]*>/g)].map((m) => [attr(m[0], 'Id'), attr(m[0], 'Target') ?? '']));
   const shared = [...(await read('xl/sharedStrings.xml')).matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>|<si\/>/g)].map((m) => textOf(m[1] ?? ''));
   const styles = await read('xl/styles.xml');
@@ -98,22 +101,36 @@ export async function readKouteihyo(buf: ArrayBuffer | Uint8Array, today: string
   const fonts = [...block('fonts').matchAll(/<font\b[^>]*?(?:\/>|>([\s\S]*?)<\/font>)/g)].map((m) => color(/<color\b[^>]*>/.exec(m[1] ?? '')?.[0]));
   const xfs = [...block('cellXfs').matchAll(/<xf\b[^>]*>/g)].map((m) => ({ fill: fills[Number(attr(m[0], 'fillId') ?? 0)] ?? '', red: fonts[Number(attr(m[0], 'fontId') ?? 0)] === 'FF0000' }));
 
+  const sheets = [];
+  for (const m of wb.matchAll(/<sheet\b[^>]*>/g)) {
+    const target = rels.get(attr(m[0], 'r:id')) ?? '';
+    sheets.push({ title: unesc(attr(m[0], 'name') ?? ''), xml: await read(target.startsWith('/') ? target.slice(1) : `xl/${target}`) });
+  }
+  return { sheets, shared, xfs };
+}
+
+export async function readKouteihyo(buf: ArrayBuffer | Uint8Array, today: string): Promise<ImportFile> {
+  const book = await openBook(buf);
+  const { weeks, skipped } = weeksIn(book, today);
+  if (!weeks.length) throw new Error(wrongFile(`${skipped.map((x) => x.sheet).join(' ')} ${book.shared.join(' ')}`.normalize('NFKC').replace(/\s/g, '')));
+  return { weeks, skipped };
+}
+
+export function weeksIn({ sheets, shared, xfs }: Book, today: string): ImportFile {
   const weeks: ImportWeek[] = [];
   const skipped: Skipped[] = [];
-  for (const m of wb.matchAll(/<sheet\b[^>]*>/g)) {
-    const title = unesc(attr(m[0], 'name') ?? '');
-    const target = rels.get(attr(m[0], 'r:id')) ?? '';
-    const xml = await read(target.startsWith('/') ? target.slice(1) : `xl/${target}`);
+  for (const { title, xml } of sheets) {
     const week = xml ? parseSheet(title, xml, shared, xfs, today) : 'シートの中身が空です';
     if (typeof week === 'string') skipped.push({ sheet: title.trim(), reason: week });
     else weeks.push(week);
   }
-  if (!weeks.length) throw new Error(wrongFile(`${skipped.map((x) => x.sheet).join(' ')} ${shared.join(' ')}`.normalize('NFKC').replace(/\s/g, '')));
   return { weeks, skipped };
 }
 
-function parseSheet(title: string, xml: string, shared: string[], xfs: { fill: string; red: boolean }[], today: string): ImportWeek | string {
-  const cells = new Map<string, { v: string; fill: string; red: boolean }>();
+type Cells = Map<string, { v: string; fill: string; red: boolean }>;
+/** 「行,列」で引けるマスの一覧 */
+export function cellsOf(xml: string, shared: string[], xfs: Book['xfs']): Cells {
+  const cells: Cells = new Map();
   for (const m of xml.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
     const ref = attr(m[1], 'r')!;
     const type = attr(m[1], 't');
@@ -121,6 +138,11 @@ function parseSheet(title: string, xml: string, shared: string[], xfs: { fill: s
     const v = type === 's' ? (shared[Number(raw)] ?? '') : type === 'inlineStr' ? textOf(m[2] ?? '') : unesc(raw ?? '');
     cells.set(`${rowNum(ref)},${colNum(ref)}`, { v, ...(xfs[Number(attr(m[1], 's') ?? 0)] ?? { fill: '', red: false }) });
   }
+  return cells;
+}
+
+function parseSheet(title: string, xml: string, shared: string[], xfs: { fill: string; red: boolean }[], today: string): ImportWeek | string {
+  const cells = cellsOf(xml, shared, xfs);
   const at = (r: number, c: number) => cells.get(`${r},${c}`);
   const merges = [...xml.matchAll(/<mergeCell\b[^>]*ref="([A-Z]+\d+):([A-Z]+\d+)"/g)].map((m) => ({ r1: rowNum(m[1]), c1: colNum(m[1]), r2: rowNum(m[2]), c2: colNum(m[2]) }));
   const mergeAt = new Map(merges.map((x) => [`${x.r1},${x.c1}`, x]));

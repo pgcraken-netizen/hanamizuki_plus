@@ -15,6 +15,7 @@
 - `src/lib/engine.ts`：月のコピー、警告、代わりの候補、変更案
 - `src/lib/month.ts`：先月との顔ぶれの違い、3つのシフトの案、忙しさ、版ごとの変わったところ
 - `src/lib/sheet.ts`：行程表と勤務表の形。画面・Excel・PowerPoint・印刷は、すべてここから作ります
+- `src/lib/rosterRead.ts` / `rosterBuild.ts`：過去のExcel（名簿・相性表・行程表・出勤簿・使用届）から名簿をつくる。今の名簿は上書きせず、空きだけを埋めます。読んだ相性は `Client.given` に置き、③で押されるまで確定しません
 - `src/server/excel/`：Excel の書き出し。使用届は丸囲みが図形なので、`templates/` の XML を直接直します（一般的なライブラリで保存し直すと図形が消えます）
 - `src/lib/staffView.ts`：従業員のページに送る項目。相性、管理者のメモ、自宅、作成中の表は送りません
 

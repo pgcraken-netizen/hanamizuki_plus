@@ -1,5 +1,7 @@
 'use client';
 import { useMemo, useState } from 'react';
+import { ImportKoutei } from '@/components/admin/ImportKoutei';
+import { ImportRoster } from '@/components/admin/ImportRoster';
 import { CarForm, ClientForm, FREQ, LIC, StaffForm, useSaveEntity } from '@/components/admin/PeopleForms';
 import { useStore } from '@/components/admin/store';
 import { Icon, Seg } from '@/components/ui';
@@ -19,6 +21,7 @@ export default function Page() {
   const [staff, setStaff] = useState<Staff | null>(null);
   const [client, setClient] = useState<Client | null>(null);
   const [car, setCar] = useState<Vehicle | null>(null);
+  const [load, setLoad] = useState<'roster' | 'weeks' | null>(null);
   const live = (p: Staff | Client) => past || !p.endDate || p.endDate >= s.today;
   const match = (n: string, more = '') => !find.trim() || `${n}${more}`.includes(find.trim());
   const maxSort = (l: { sort: number }[]) => Math.max(0, ...l.map((x) => x.sort)) + 1;
@@ -35,6 +38,7 @@ export default function Page() {
           {tab !== 'vehicles' && <><input type="search" aria-label="名簿を探す" placeholder="お名前や住所で探す" style={{ width: 240 }} value={find} onChange={(e) => setFind(e.target.value)} />
             <label className="check"><input type="checkbox" checked={past} onChange={(e) => setPast(e.target.checked)} />終了した方も出す</label></>}
           <div className="grow" />
+          <button type="button" className="btn sub" onClick={() => setLoad('roster')}><Icon n="table" size={18} />過去のExcelから読み込む</button>
           <button type="button" className="btn" onClick={() => (tab === 'staff' ? setStaff(emptyStaff(newId('s'), maxSort(s.staff))) : tab === 'clients' ? setClient(emptyClient(newId('c'), maxSort(s.clients))) : setCar(emptyVehicle(newId('car'))))}><Icon n="plus" size={18} w={2.4} />追加</button>
         </div>
         <div style={{ overflowX: 'auto' }}>
@@ -46,6 +50,8 @@ export default function Page() {
             {s.vehicles.map((x) => <tr key={x.id} className="click" onClick={() => setCar(x)}><td>{x.number}</td><td>{x.plate}</td><td>{s.staff.find((p) => p.id === x.staffId)?.short}</td><td>{!x.active && <span className="pill gray">使っていない</span>}<Edit name={x.number} on={() => setCar(x)} /></td></tr>)}</tbody></table>}
         </div>
       </section>
+      {load === 'roster' && <ImportRoster start={tab} onClose={() => setLoad(null)} onNext={() => setLoad('weeks')} />}
+      {load === 'weeks' && <ImportKoutei onClose={() => setLoad(null)} />}
       {staff && <StaffForm value={staff} busy={busy} onClose={() => setStaff(null)} onSave={(v) => save('staff', v, () => setStaff(null))} />}
       {client && <ClientForm value={client} busy={busy} onClose={() => setClient(null)} onSave={(v) => save('clients', v, () => setClient(null))} />}
       {car && <CarForm value={car} busy={busy} onClose={() => setCar(null)} onSave={(v) => save('vehicles', v, () => setCar(null))} />}
