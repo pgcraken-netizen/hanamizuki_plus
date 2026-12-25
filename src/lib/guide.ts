@@ -20,7 +20,7 @@ export interface Guide {
   steps: GuideStep[];
 }
 
-export const MENU: Record<string, string> = { '/admin': '毎月のシフト', '/admin/change': '急な変更', '/admin/map': '訪問マップ', '/admin/list': '名簿', '/admin/forms': '使用届', '/admin/settings': '設定' };
+export const MENU: Record<string, string> = { '/admin': '毎月のシフト', '/admin/ahead': '先の予定', '/admin/overview': '全体を見る', '/admin/change': '急な変更', '/admin/map': '訪問マップ', '/admin/list': '名簿', '/admin/forms': '使用届', '/admin/settings': '設定' };
 export const FLOW: Record<FlowStep, string> = { staff: '①職員', clients: '②利用者様', compat: '③相性', make: '④シフト表', review: '⑤確認・確定' };
 
 const B = 'button, a.btn';
@@ -72,9 +72,16 @@ export const GUIDES: Guide[] = [
   ] },
   { id: 'begin', title: '月初にすること', steps: [
     { at: '/admin/forms', sel: '.main .btn', has: 'Excelで出す', text: '前の月の車の使用届を出します。上で月と職員を選んで、「Excelで出す」を押します。' },
-    { at: '/admin/forms', text: '「記入がまだのようです」と出ている日は、その行を押すと、代わりに記入できます。' },
+    { at: '/admin/forms', text: '「記録がまだのようです」と出ている日は、その行を押すと、代わりに記録できます。' },
     { at: '/admin/settings', sel: B, has: '今の控えを保存する', text: '月に1回、控えをパソコンに保存しておくと安心です。実名が入っているので、ほかの人には送らないでください。' },
     { at: M, sel: '.main h1', has: 'のシフト', text: '翌月のシフトは、月末までにつくります。上の矢印で月を変えて、①から順に進めましょう。' },
+  ] },
+  { id: 'ahead', title: '来月より先の予定を入れる', steps: [
+    { at: '/admin/ahead', sel: '.main .seg button', has: '月', text: 'いつもの予定が、先の月まで写してあります。月、週、日を切り替えて見られます。' },
+    { at: '/admin/ahead', sel: '.main .btn', has: '予定を足す', text: '新しい予定は「予定を足す」から。毎週や隔週もまとめて入れられます。' },
+    { at: '/admin/ahead', sel: '.stchip', has: '未確認', text: '予定は「未確認」「仮予定」「確定」の3つに分かれます。ここを押すと、その予定だけになります。' },
+    { at: '/admin/ahead', sel: 'aside h2', has: 'まとめて変える', text: '時間をずらす、担当を替えるなどは、ここでまとめてできます。1件だけなら、予定を押してください。' },
+    { at: '/admin/ahead', text: 'ここで入れた予定は、その月のシフトを作るときに自動で入ります。それまで従業員の画面には出ません。' },
   ] },
   { id: 'urgent', title: '急なお休み・変更が出たとき', steps: [
     { at: '/admin/change', sel: '.main .seg button', has: '職員のお休み', text: '落ち着いて、いっしょにやりましょう。まず「職員のお休み」か「利用者様のご都合」を選びます。' },
@@ -87,7 +94,13 @@ export const GUIDES: Guide[] = [
 
 /** 今いる画面の使い方 */
 export const HERE: Record<string, GuideStep[]> = {
-  '/admin/change': GUIDES[3].steps,
+  '/admin/change': GUIDES.find((g) => g.id === 'urgent')!.steps,
+  '/admin/ahead': GUIDES.find((g) => g.id === 'ahead')!.steps,
+  '/admin/overview': [
+    { at: '/admin/overview', sel: '.trend h3', has: '訪問件数', text: '上の4つは、6か月の増え方と減り方です。濃い棒が、いま見ている月です。' },
+    { at: '/admin/overview', sel: '.main h2', has: '平準化のヒント', text: '件数の差が大きいときは、だれからだれへ何件ほど移すとよいか、目安が出ます。' },
+    { at: '/admin/overview', sel: '.main .seg button', has: '1日あたり', text: '出勤の日数が違う方どうしは、「1日あたり」でくらべてください。点線が平均です。' },
+  ],
   '/admin/map': [
     { at: '/admin/map', sel: '.main .seg button', has: 'この日の訪問', text: 'ピンの色は職員、番号は回る順です。「利用者様 全員」に切り替えると、全員の場所が出ます。' },
     { at: '/admin/map', sel: 'label.check', has: 'ピンの場所を直す', text: '場所がずれていたら、ここに印を付けて、ピンを正しい場所へ動かします。' },
@@ -100,6 +113,7 @@ export const HERE: Record<string, GuideStep[]> = {
   '/admin/forms': GUIDES[2].steps.slice(0, 2),
   '/admin/settings': [
     { at: '/admin/settings', sel: B, has: 'コピーする', text: '従業員に送るアドレスは、ここでコピーできます。' },
+    { at: '/admin/settings', sel: B, has: 'リンクをコピーする', text: '予実記録の地図に自宅を出したい方には、本人用リンクを、ご本人だけに送ります。' },
     { at: '/admin/settings', sel: B, has: '新しいアドレスにする', text: '職員が退職したときは、アドレスを新しくします。前のものは使えなくなるので、グループLINEに貼り直してください。' },
     { at: '/admin/settings', sel: B, has: '今の控えを保存する', text: '月に1回、控えをパソコンに保存しておくと安心です。' },
   ],
@@ -112,7 +126,7 @@ export const TROUBLES: [string, GuideStep][] = [
   ['「まだ保存できていません」と出る', { text: '画面を閉じずに、電波を確かめてください。続けて何か操作すると、もう一度保存します。' }],
   ['従業員の画面に出ない', { at: M, flow: 'review', sel: B, has: '版として確定する', text: '「作成中」のままだと、従業員には見えません。⑤で確定してください。' }],
   ['地図にピンが出ない', { at: '/admin/list', sel: '.main .seg button', has: '利用者様', text: '名簿の住所を見てください。市町村の名前が抜けていると、見つかりません。' }],
-  ['名簿や予定をまとめて戻したい', { at: '/admin/settings', sel: 'summary', has: '自動の控え', text: '「自動の控え」から戻せます。名簿、シフト、日々の記入がすべて置きかわるので、よく確かめてから押してください。' }],
+  ['名簿や予定をまとめて戻したい', { at: '/admin/settings', sel: 'summary', has: '自動の控え', text: '「自動の控え」から戻せます。名簿、シフト、予実記録がすべて置きかわるので、よく確かめてから押してください。' }],
   ['代わりの人が出てこない', { text: '予定を押して「ほかの人も見る」を選ぶと、入れない理由もいっしょに出ます。' }],
 ];
 

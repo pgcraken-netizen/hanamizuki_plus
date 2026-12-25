@@ -1,9 +1,10 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiError, call, errText, useSay } from '@/components/ui';
+import { applyEdit, reverseEdit, type Edit } from '@/lib/ahead';
 import { applyOps, buildNames, diffOps, opMonth, type Ctx } from '@/lib/engine';
 import { addMonths } from '@/lib/time';
-import type { Client, MonthDoc, MonthRow, Names, Op, Settings, Staff, Vehicle } from '@/lib/types';
+import type { Ahead, Client, MonthDoc, MonthRow, Names, Op, Settings, Staff, Vehicle } from '@/lib/types';
 
 interface Boot {
   admin: { id: string; name: string; login: string };
@@ -16,6 +17,7 @@ interface Boot {
   holidays: Record<string, string>;
   months: MonthRow[];
   allMonths: string[];
+  ahead: Ahead[];
   published: Record<string, MonthDoc>;
 }
 
@@ -34,6 +36,10 @@ interface Store extends Boot {
   reload: () => Promise<void>;
   /** 住所から地図の場所を探しているところ。failed は住所検索につながらなかったとき */
   finding: { done: number; total: number; failed: boolean };
+  /** 先の予定を変えて保存する。画面にすぐ出し、だめなら元に戻す */
+  saveAhead: (e: Edit) => Promise<void>;
+  /** 先の予定の画面が読んだ、長い期間の分に入れかえる */
+  setAhead: (list: Ahead[]) => void;
   /** 見つからなかった方も含めて、もう一度探す */
   findAgain: () => void;
   /** 地図の場所を画面に反映する（保存は呼ぶ側） */
@@ -83,6 +89,7 @@ export function StoreProvider({ children, fallback }: { children: ReactNode; fal
       if (n !== seq.current) return;
       revs.current = Object.fromEntries(b.months.map((x) => [x.month, x.rev]));
       put(Object.fromEntries(b.months.map((x) => [x.month, x.doc])));
+      aheadRef.current = b.ahead;
       setBoot(b);
       setError('');
       setUndo([]);
@@ -102,10 +109,17 @@ export function StoreProvider({ children, fallback }: { children: ReactNode; fal
   const seeking = useRef(false);
   const [round, setRound] = useState(0);
   const clients = boot?.clients;
+  const staff = boot?.staff;
   useEffect(() => {
     if (!clients || seeking.current) return;
     const by = new Map<string, string[]>();
     for (const c of clients) if (c.address && c.lat === null && !tried.current.has(c.address)) by.set(c.address, [...(by.get(c.address) ?? []), c.id]);
+    // 職員の自宅も探す。本人の予実記録の地図にだけ使う
+    const homes = new Map<string, string[]>();
+    for (const x of staff ?? []) if (x.homeAddress && x.homeLat === null && !tried.current.has(x.homeAddress)) {
+      homes.set(x.homeAddress, [...(homes.get(x.homeAddress) ?? []), x.id]);
+      if (!by.has(x.homeAddress)) by.set(x.homeAddress, []);
+    }
     if (!by.size) return;
     seeking.current = true;
     void (async () => {
@@ -116,11 +130,15 @@ export function StoreProvider({ children, fallback }: { children: ReactNode; fal
       for (let i = 0; i < all.length && !failed; i += 6) {
         const part = all.slice(i, i + 6);
         try {
-          const got = (await Promise.all(part.map(async ([address, ids]) => {
+          const found = await Promise.all(part.map(async ([address, ids]) => {
             const { found } = await call<{ found: { lat: number; lng: number } | null }>(`/api/admin/geocode?q=${encodeURIComponent(address)}`);
-            return found ? ids.map((id) => ({ id, lat: found.lat, lng: found.lng, address })) : [];
-          }))).flat();
-          if (got.length) await call('/api/admin/entity', { pins: got }, 'PUT');
+            const pin = (id: string) => ({ id, lat: found!.lat, lng: found!.lng, address });
+            return found ? { pins: ids.map(pin), homes: (homes.get(address) ?? []).map(pin) } : { pins: [], homes: [] };
+          }));
+          const got = found.flatMap((x) => x.pins);
+          const home = new Map(found.flatMap((x) => x.homes).map((x) => [x.id, x]));
+          if (got.length || home.size) await call('/api/admin/entity', { pins: got, homes: [...home.values()] }, 'PUT');
+          if (home.size) setBoot((b) => b && { ...b, staff: b.staff.map((x) => { const h = home.get(x.id); return h ? { ...x, homeLat: h.lat, homeLng: h.lng } : x; }) });
           for (const [address] of part) tried.current.add(address);
           setPlaces(got);
         } catch {
@@ -136,11 +154,32 @@ export function StoreProvider({ children, fallback }: { children: ReactNode; fal
       // 探しているあいだに増えた方がいれば、続けて探す
       setRound((n) => n + 1);
     })();
-  }, [clients, round, setPlaces]);
+  }, [clients, staff, round, setPlaces]);
   const findAgain = useCallback(() => {
     tried.current.clear();
     setRound((n) => n + 1);
   }, []);
+
+  const aheadRef = useRef<Ahead[]>([]);
+  const setAhead = useCallback((list: Ahead[]) => {
+    aheadRef.current = list;
+    setBoot((b) => b && { ...b, ahead: list });
+  }, []);
+  // 続けて直しても順番が入れかわらないよう、前の保存が終わってから次を送る
+  const aheadWait = useRef<Promise<unknown>>(Promise.resolve());
+  const saveAhead = useCallback(async (e: Edit) => {
+    if (!e.put.length && !e.del.length) return;
+    const back = reverseEdit(aheadRef.current, e);
+    setAhead(applyEdit(aheadRef.current, e));
+    const send = aheadWait.current.then(() => call('/api/admin/ahead', e));
+    aheadWait.current = send.catch(() => {});
+    try {
+      await send;
+    } catch (err) {
+      setAhead(applyEdit(aheadRef.current, back));
+      throw err;
+    }
+  }, [setAhead]);
 
   const pump = useCallback(() => {
     if (running.current) return running.current;
@@ -237,10 +276,10 @@ export function StoreProvider({ children, fallback }: { children: ReactNode; fal
     if (!boot) return null;
     return {
       ...boot,
-      ctx: { staff: boot.staff, clients: boot.clients, docs, holidays: boot.holidays, settings: boot.settings },
+      ctx: { staff: boot.staff, clients: boot.clients, docs, holidays: boot.holidays, settings: boot.settings, ahead: boot.ahead },
       names: buildNames(boot.staff, boot.clients),
       rows: Object.fromEntries(boot.months.map((m) => [m.month, m])),
-      saving, canUndo: undoStack.length > 0, finding, findAgain, setPlaces,
+      saving, canUndo: undoStack.length > 0, finding, findAgain, setPlaces, saveAhead, setAhead,
       setMonth: (m) => void flush().then(() => load(m)).catch((e) => say(errText(e), true)),
       edit, undo, flush, editMonth: editCompat,
       reload: async () => {
@@ -248,7 +287,7 @@ export function StoreProvider({ children, fallback }: { children: ReactNode; fal
         await load(boot.month);
       },
     };
-  }, [boot, docs, saving, undoStack.length, edit, undo, flush, load, say, editCompat, finding, findAgain, setPlaces]);
+  }, [boot, docs, saving, undoStack.length, edit, undo, flush, load, say, editCompat, finding, findAgain, setPlaces, saveAhead, setAhead]);
 
   if (!value) return <>{fallback(error)}</>;
   return <C.Provider value={value}>{children}</C.Provider>;

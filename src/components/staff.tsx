@@ -18,8 +18,18 @@ interface StaffStore {
 const C = createContext<StaffStore | null>(null);
 export const useStaff = () => useContext(C)!;
 
-const TABS: [string, string, IconName][] = [['', '今日', 'home'], ['/week', '行程表', 'table'], ['/map', '地図', 'map'], ['/record', '記入', 'pen']];
+const TABS: [string, string, IconName][] = [['', '今日', 'home'], ['/week', '行程表', 'table'], ['/map', '地図', 'map'], ['/record', '予実記録', 'pen']];
 const KEY = 'hana-me';
+/** 本人用リンクを開いた端末が覚える、自宅を受け取るための鍵 */
+const HOME = 'hana-home';
+export function homeOf(me: string): string | null {
+  try {
+    const [id, key] = (localStorage.getItem(HOME) ?? '').split('\n');
+    return id === me && key ? key : null;
+  } catch {
+    return null;
+  }
+}
 const isDate = (s: string | null): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));
 
 export function StaffFrame({ children }: { children: ReactNode }) {
@@ -45,7 +55,14 @@ export function StaffFrame({ children }: { children: ReactNode }) {
     const first = isDate(d) ? d : todayJst();
     setD(first);
     void load(first);
+    // 本人用リンク（#me=職員.鍵）。鍵はアドレス欄に残さない
+    const own = /^#me=(.+)\.([\w-]{20,})$/.exec(location.hash);
     try {
+      if (own) {
+        localStorage.setItem(KEY, decodeURIComponent(own[1]));
+        localStorage.setItem(HOME, `${decodeURIComponent(own[1])}\n${own[2]}`);
+        history.replaceState(history.state, '', location.pathname + location.search);
+      }
       setMe(localStorage.getItem(KEY));
     } catch { /* 名前を覚えられない端末では、毎回選んでもらう */ }
   }, [load]);

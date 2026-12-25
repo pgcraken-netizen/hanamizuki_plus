@@ -194,3 +194,10 @@ summary.sum { list-style: none; } summary.sum::-webkit-details-marker { display:
 .srcs { list-style: none; margin: 0; padding: 0; } .srcs li { border: 1px solid var(--line); border-radius: 12px; padding: 6px 12px; margin-bottom: 6px; } .srcs select { width: auto; min-height: 36px; padding: 2px 8px; }
 .people.roster li.off { opacity: .6; } .people.roster input[type=checkbox] { flex: none; } .people.roster li select { width: auto; min-height: 40px; max-width: 100%; }
 .people.roster .diffs { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; font-size: 14px; background: var(--warnbg); border-radius: 10px; padding: 8px 10px; margin-top: 6px; } .warnline { display: block; font-size: 14px; color: var(--warn); }
+
+/* 地図の自宅と事務所。訪問先のピンより大きく、言葉も付ける */
+.pin.place { width: 64px; height: 78px; } .pin.place::before { content: ''; position: absolute; left: 25px; top: 0; border: 7px solid transparent; border-top: 0; border-bottom: 9px solid var(--main); } .pin.home::before { border-bottom-color: var(--head); } .pin.place svg { width: 64px; height: 51px; inset: 8px 0 auto; } .pin.place .fl { left: 18px; top: 17px; width: 28px !important; }
+.pin.place em { position: absolute; left: 50%; top: 58px; transform: translateX(-50%); font: 700 13px/18px 'Zen Maru Gothic', sans-serif; color: #fff; background: var(--main); border: 1px solid #fff; border-radius: 9px; padding: 0 8px; white-space: nowrap; z-index: 1; } .pin.home em { background: var(--head); }
+.toleft .pin.place::before { left: 0; } .toright .pin.place::before { left: 50px; }
+.mapbox.small { height: 330px; min-height: 0; }
+.planlist { list-style: none; margin: 0; padding: 0; } .planlist li { display: flex; align-items: center; gap: 10px; min-height: 38px; border-top: 1px solid var(--line); } .planlist li:first-child { border-top: 0; } .planlist i { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--main); color: #fff; font-style: normal; font-weight: 700; font-size: 14px; text-align: center; line-height: 26px; } .planlist i.o { background: #e6dde0; } .planlist b { min-width: 48px; }

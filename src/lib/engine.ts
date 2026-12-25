@@ -1,7 +1,7 @@
 import { emptyDoc } from './defaults';
 import { newId } from './names';
 import { addDays, addMonths, daysIn, hm, mdw, mondayOf, monthOf, parseHm, weekDates, weekday } from './time';
-import type { Change, Client, Compat, License, MonthDoc, Names, Op, RosterCell, Settings, Staff, Visit } from './types';
+import type { Ahead, Change, Client, Compat, License, MonthDoc, Names, Op, RosterCell, Settings, Staff, Visit } from './types';
 
 export const DAY_START = 540;
 export const DAY_END = 1050;
@@ -13,6 +13,8 @@ export interface Ctx {
   docs: Record<string, MonthDoc>;
   holidays: Record<string, string>;
   settings: Pick<Settings, 'busyCount'>;
+  /** 先の予定。月の表を作るときに入れる */
+  ahead?: Ahead[];
 }
 
 export const overlap = (a: { start: number; end: number }, b: { start: number; end: number }) => a.start < b.end && b.start < a.end;

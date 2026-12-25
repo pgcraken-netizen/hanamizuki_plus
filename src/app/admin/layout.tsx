@@ -7,9 +7,9 @@ import { StoreProvider, useStore } from '@/components/admin/store';
 import { Icon, Loading, ToastProvider, call, type IconName } from '@/components/ui';
 
 const NAV: [string, [string, string, IconName][]][] = [
-  ['毎月の作業', [['/admin', '毎月のシフト', 'cal']]],
+  ['毎月の作業', [['/admin', '毎月のシフト', 'cal'], ['/admin/ahead', '先の予定', 'ahead']]],
   ['困ったとき', [['/admin/change', '急な変更', 'swap']]],
-  ['見る・直す', [['/admin/map', '訪問マップ', 'map'], ['/admin/list', '名簿', 'people'], ['/admin/forms', '使用届', 'car'], ['/admin/settings', '設定', 'gear']]],
+  ['見る・直す', [['/admin/overview', '全体を見る', 'chart'], ['/admin/map', '訪問マップ', 'map'], ['/admin/list', '名簿', 'people'], ['/admin/forms', '使用届', 'car'], ['/admin/settings', '設定', 'gear']]],
 ];
 
 function Side() {

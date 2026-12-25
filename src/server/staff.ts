@@ -5,12 +5,16 @@ import { addMonths, monthOf, todayJst } from '@/lib/time';
 import { getClients, getHolidays, getSettings, latestPublications } from './data';
 import { HttpError } from './http';
 
+/** 長さや途中までの一致が、かかった時間から分からないようにくらべる。空は常に不一致 */
+export function sameText(a: string, b: string) {
+  const [x, y] = [Buffer.from(a), Buffer.from(b)];
+  return y.length > 0 && x.length === y.length && timingSafeEqual(x, y);
+}
+
 /** 閲覧用アドレスが今も有効かを確かめる */
 export async function checkShare(token: string) {
   const settings = await getSettings();
-  const a = Buffer.from(token);
-  const b = Buffer.from(settings.shareToken);
-  if (!b.length || a.length !== b.length || !timingSafeEqual(a, b)) throw new HttpError(404, 'このアドレスは新しくなりました。グループLINEの新しいリンクから開いてください');
+  if (!sameText(token, settings.shareToken)) throw new HttpError(404, 'このアドレスは新しくなりました。グループLINEの新しいリンクから開いてください');
   return settings;
 }
 

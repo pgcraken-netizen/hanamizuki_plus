@@ -70,7 +70,7 @@ export const parseKouteihyo = async (buf: ArrayBuffer | Uint8Array, today: strin
 /** 行程表ではないファイルを選んだときに、何のファイルで、どうすればよいかを伝える */
 function wrongFile(text: string): string {
   if (/出勤簿/.test(text)) return 'これは出勤簿のようです。ここでは使いません。行程表のExcelを選んでください';
-  if (/使用届/.test(text)) return 'これは車の使用届のようです。使用届は、日々の記入からアプリが作るので読み込みません。行程表のExcelを選んでください';
+  if (/使用届/.test(text)) return 'これは車の使用届のようです。使用届は、日々の予実記録からアプリが作るので読み込みません。行程表のExcelを選んでください';
   if (/勤務表/.test(text)) return 'これは勤務表のようです。勤務の印は、行程表から作られます。行程表のExcelを選んでください';
   return '行程表のシートが見つかりませんでした。7行目に「9時」「10時」と時刻が並んでいるExcelを選んでください';
 }

@@ -14,6 +14,8 @@ interface Props {
   days?: string[];
   selected?: string | null;
   marks?: Map<string, 'red' | 'yellow'>;
+  /** 予定に重ねる小さな札（先の予定の、確かさや取りやめ） */
+  badge?: (v: Visit) => { text: string; cls: string } | null;
   minWidth?: number;
   /** 右の件数に付ける、忙しさの色 */
   load?: (date: string, staffId: string) => { n: number; level: number };
@@ -25,7 +27,7 @@ interface Props {
 const pct = (n: number, all: number) => `${(n / all) * 100}%`;
 
 /** 行程表。Excel と同じ絵の上に、つかんで動かせる透明なマスを重ねる */
-export function Koutei({ docs, names, monday, days, selected, marks, minWidth = 980, load, onSelect, onEmpty, onMove }: Props) {
+export function Koutei({ docs, names, monday, days, selected, marks, badge, minWidth = 980, load, onSelect, onEmpty, onMove }: Props) {
   const m: KouteiSheet = useMemo(() => kouteiSheet(docs, names, monday, { days, showOpenRow: !!onMove }), [docs, names, monday, days, onMove]);
   const g = useMemo(() => geometry(m), [m]);
   const svg = useMemo(() => sheetSvg(m), [m]);
@@ -107,6 +109,10 @@ export function Koutei({ docs, names, monday, days, selected, marks, minWidth = 
     return { left: pct(x1, g.width), top: pct(y1 + h * lane, g.height), width: pct(x2 - x1, g.width), height: pct(h, g.height) };
   };
 
+  const tag = (v: Visit) => {
+    const b = badge?.(v);
+    return b && <i className={`bdg ${b.cls}`}>{b.text}</i>;
+  };
   return (
     <div className="sheetbox">
       <div className="sheet" ref={box} style={{ minWidth }}>
@@ -124,7 +130,7 @@ export function Koutei({ docs, names, monday, days, selected, marks, minWidth = 
             className={`hit${selected === h.v.id ? ' sel' : ''}${h.v.staffId ? '' : ' open'}${marks?.has(h.v.id) ? ` warned${marks.get(h.v.id) === 'yellow' ? ' y' : ''}` : ''}`}
             style={rect(h.row, h.v.start, h.v.end, h.lane, h.lanes)}
             onPointerDown={(e) => down(e, h.v)} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setGhost(null); }}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(h.v); } }} />
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(h.v); } }}>{tag(h.v)}</button>
         ))}
         {ghost && <div className="ghost" style={rect(ghost.row, ghost.start, ghost.end)}><span>{ghost.staffId ? names.staff[ghost.staffId]?.short : '未定'}　{hm(ghost.start)}</span></div>}
       </div>

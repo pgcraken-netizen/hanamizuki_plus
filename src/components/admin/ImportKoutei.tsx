@@ -92,7 +92,7 @@ function Guide() {
         <h3><span className="pill gray">ここでは読まないファイル</span></h3>
         <ul className="plain">
           <li>「R8出勤簿常勤…」などの<strong>出勤簿</strong></li>
-          <li>「個人車両使用届…」「社有車貸与使用届…」などの<strong>使用届</strong><br /><span className="mut">日々の記入から、アプリが作ります。</span></li>
+          <li>「個人車両使用届…」「社有車貸与使用届…」などの<strong>使用届</strong><br /><span className="mut">日々の予実記録から、アプリが作ります。</span></li>
           <li><strong>勤務表</strong><br /><span className="mut">お休みは、行程表の青い帯から分かります。</span></li>
           <li>「hanamizuki-…json.gz」などの<strong>控えのファイル</strong><br /><span className="mut">「設定」の「控えのファイルから戻す」で読みます。</span></li>
         </ul>

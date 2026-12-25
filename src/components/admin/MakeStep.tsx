@@ -64,8 +64,11 @@ function Plans({ onPick }: { onPick: (p: MonthPlan) => void }) {
   const rest = monthClients(ctx, month).filter((c) => !doc.compat[c.id]).length;
   if (!plans) return <div className="card row" role="status"><img src="/flower.png" alt="" width={44} className="think" /><strong>案を考えています…</strong></div>;
   const n = ctx.settings.busyCount;
+  const ahead = (ctx.ahead ?? []).filter((i) => (i.was && monthOf(i.was.date) === month) || (i.set.date && monthOf(i.set.date) === month));
+  const fixed = ahead.filter((i) => i.state === 'fixed').length;
   return (
     <>
+      {ahead.length > 0 && <p className="pill info" style={{ alignSelf: 'flex-start', whiteSpace: 'normal' }}>「先の予定」で入れた{ahead.length}件（確定{fixed}件）は、どの案にも入っています。{ahead.length > fixed && '確定でないものは、あとで「気になるところ」に出ます。'}</p>}
       {rest > 0 && <p className="pill warn" style={{ alignSelf: 'flex-start', whiteSpace: 'normal' }}>相性の確認がまだの方が{rest}名います。2つ目と3つ目の案は、相性が ○ と分かっている人にだけ替えます。</p>}
       {!doc.prep && <p className="pill warn" style={{ alignSelf: 'flex-start', whiteSpace: 'normal' }}>案を選び直すと、今までの手直しは新しい案に置きかわります。「元に戻す」で戻せます。</p>}
       <div className="plans">

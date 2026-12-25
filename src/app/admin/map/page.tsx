@@ -9,7 +9,7 @@ import { addDays, jpDate, monthOf } from '@/lib/time';
 
 export default function Page() {
   const s = useStore();
-  const { ctx, names, clients, staff, settings } = s;
+  const { ctx, names, clients, settings } = s;
   const [date, setDate] = useState(() => {
     // 開いたときにピンが見えるよう、訪問のある日から始める
     const from = monthOf(s.today) === s.month ? s.today : `${s.month}-01`;
@@ -17,7 +17,6 @@ export default function Page() {
     return days[0] ?? from;
   });
   const [only, setOnly] = useState<string | null>(null);
-  const [homes, setHomes] = useState(true);
   const [fix, setFix] = useState(false);
   const [who, setWho] = useState<'day' | 'all' | null>(null);
   const [, run] = useBusy();
@@ -33,11 +32,10 @@ export default function Page() {
   const { pins, missing } = useMemo(() => {
     const r = visitPins(rows, names, places, only, fix);
     const extra: Pin[] = [];
-    if (homes) for (const x of staff) if (x.homeLat !== null && x.homeLng !== null && (only ? only === x.id : rows.some((q) => q.id === x.id))) extra.push({ key: `h${x.id}`, lat: x.homeLat, lng: x.homeLng, color: x.color, big: surnameInitial(x.short), tip: `${x.short}さんの自宅`, kind: 'home' });
     if (settings.stationLat !== null && settings.stationLng !== null) extra.push({ key: 'st', lat: settings.stationLat, lng: settings.stationLng, color: '', big: '', tip: settings.stationName, kind: 'station' });
     if (all) return { pins: [...extra, ...clients.filter((c) => places[c.id]).map((c): Pin => ({ key: c.id, ...places[c.id], color: '#C21A4B', big: surnameInitial(c.name), tip: `${c.name}様　${c.address}`, kind: 'visit', ...(fix ? { dragId: c.id } : {}) }))], missing: [] };
     return { pins: [...extra, ...r.pins], missing: r.missing };
-  }, [all, clients, rows, names, places, only, fix, homes, staff, settings]);
+  }, [all, clients, rows, names, places, only, fix, settings]);
   const noPlace = clients.filter((c) => !places[c.id]);
   const lost = noPlace.filter((c) => c.address);
 
@@ -64,7 +62,6 @@ export default function Page() {
       <div className="split">
         <section className="card col grow">
           <div className="row"><strong style={{ fontSize: 18 }}>{jpDate(date)}</strong><Seg label="地図に出す方" value={all ? 'all' : 'day'} onChange={setWho} options={[['day', 'この日の訪問'], ['all', '利用者様 全員']]} /><div className="grow" />
-            <label className="check"><input type="checkbox" checked={homes} onChange={(e) => setHomes(e.target.checked)} />職員の自宅も出す</label>
             <label className="check"><input type="checkbox" checked={fix} onChange={(e) => setFix(e.target.checked)} />ピンの場所を直す</label></div>
           <MapView pins={pins} onDrag={fix ? drag : undefined} note={note} />
           <p className="mut">{fix ? 'ピンをつかんで、正しい場所へ動かしてください。' : all ? 'ピンの文字は、利用者様の名字の頭の字です。住所が町名までの方は、町の中心あたりに立ちます。' : 'ピンの色は職員、番号は回る順です。住所が町名までの方は、町の中心あたりに立ちます。'}</p>

@@ -85,7 +85,7 @@ export function StaffForm({ value, busy, onSave, onClose }: { value: Staff; busy
         <label className="f">行程表の並び順<input type="number" value={v.sort} onChange={(e) => set({ sort: Number(e.target.value) })} /></label>
         <label className="f">勤務表の並び順（0なら行程表と同じ）<input type="number" min={0} value={v.rosterSort ?? 0} onChange={(e) => set({ rosterSort: Number(e.target.value) })} /></label>
       </div>
-      <label className="f">自宅の住所（管理者の地図だけに出ます）<span className="row" style={{ flexWrap: 'nowrap' }}><input type="text" value={v.homeAddress} onChange={(e) => set({ homeAddress: e.target.value, homeLat: null, homeLng: null })} />{search}</span></label>
+      <label className="f">自宅の住所（本人の「予実記録」の地図にだけ出ます）<span className="row" style={{ flexWrap: 'nowrap' }}><input type="text" value={v.homeAddress} onChange={(e) => set({ homeAddress: e.target.value, homeLat: null, homeLng: null })} />{search}</span><span>{v.homeLat !== null ? '地図の場所：見つかっています' : v.homeAddress ? '地図の場所は、保存すると自動で探します' : '本人のスマホに出すには、「設定」の本人用リンクを送ってください'}</span></label>
       <Terms v={v} set={set} words={['入職した日', '退職する日']} />
       <Aliases v={v.aliases} set={(aliases) => set({ aliases })} />
       <label className="check"><input type="checkbox" checked={v.inRoster !== false} onChange={(e) => set({ inRoster: e.target.checked })} />勤務表に出す</label>

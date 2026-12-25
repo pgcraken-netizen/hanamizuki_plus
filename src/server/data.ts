@@ -3,16 +3,17 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import holidayJp from '@holiday-jp/holiday_jp';
 import type { PoolClient } from 'pg';
 import { defaultSettings } from '@/lib/defaults';
+import { AHEAD_MONTHS } from '@/lib/ahead';
 import { applyOps, buildNames, createMonth, markPublished, syncClient, syncStaff, type Ctx } from '@/lib/engine';
 import { holidayMap, parseHolidayCsv } from '@/lib/holidays';
 import type { ImportWeek } from '@/lib/importer';
 import { applyWeeks } from '@/lib/importApply';
 import { firstPublishText, lineText } from '@/lib/line';
 import { addMonths, daysIn, mondayOf, monthOf, stampJst, todayJst } from '@/lib/time';
-import type { Change, Client, Holiday, MonthDoc, MonthRow, Names, Op, Publication, RecordRow, Settings, Staff, Vehicle, VisitRecord } from '@/lib/types';
+import type { Ahead, AheadSpot, Change, Client, Holiday, MonthDoc, MonthRow, Names, Op, Publication, RecordRow, Settings, Staff, Vehicle, VisitRecord } from '@/lib/types';
 import { randomToken } from './auth';
 import { q, tx } from './db';
-import { HttpError } from './http';
+import { HttpError, isDate } from './http';
 
 type Q = <T>(sql: string, args?: unknown[]) => Promise<T[]>;
 const on = (c: PoolClient): Q => async (sql, args = []) => (await c.query(sql, args)).rows;
@@ -123,8 +124,9 @@ async function putAll({ staff, clients, vehicles }: Batch, by: string) {
 }
 
 /** 地図の場所を入れる。address が付くもの（自動で探したもの）は、人が直した場所を上書きしない */
-export async function savePins(pins: { id: string; lat: number; lng: number; address?: string }[]) {
+export async function savePins(pins: { id: string; lat: number; lng: number; address?: string }[], homes: typeof pins = []) {
   await tx(async (c) => {
+    for (const p of homes) await c.query("update hana.staff set data = data || jsonb_build_object('homeLat', $2::float8, 'homeLng', $3::float8), updated_at = now() where id = $1 and data->>'homeLat' is null and data->>'homeAddress' = $4", [p.id, p.lat, p.lng, p.address ?? '']);
     for (const p of pins) await c.query("update hana.clients set data = data || jsonb_build_object('lat', $2::float8, 'lng', $3::float8), updated_at = now() where id = $1 and ($4::text is null or (data->>'lat' is null and data->>'address' = $4))", [p.id, p.lat, p.lng, p.address ?? null]);
   });
 }
@@ -190,6 +192,57 @@ export async function dropDraft(month: string, by: string) {
   });
   await audit(by, '作成中の表を消して作り直し', month);
 }
+
+/* ---------- 先の予定 ---------- */
+
+/** from から後に効く、先の予定 */
+export const getAhead = async (from: string, to = '9999-12-31') => (await q<{ data: Ahead }>('select data from hana.ahead where day between $1 and $2 order by day, id', [from, to])).map((r) => r.data);
+
+const KINDS = ['visit', 'clerk', 'office', 'meeting', 'training', 'sales', 'other', 'off', 'free'];
+
+function cleanSpot(x: unknown): Partial<AheadSpot> {
+  const v = (x ?? {}) as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  if (isDate(v.date)) out.date = v.date;
+  for (const k of ['start', 'end']) if (Number.isInteger(v[k]) && (v[k] as number) >= 0 && (v[k] as number) <= 1440) out[k] = v[k];
+  if (KINDS.includes(String(v.kind))) out.kind = v.kind;
+  for (const k of ['staffId', 'clientId']) if (v[k] === null || (typeof v[k] === 'string' && v[k])) out[k] = v[k] === null ? null : String(v[k]).slice(0, 60);
+  for (const [k, n] of [['title', 40], ['note', 200]] as const) if (typeof v[k] === 'string') out[k] = v[k].slice(0, n);
+  for (const k of ['star', 'support']) if (typeof v[k] === 'boolean') out[k] = v[k];
+  return out as Partial<AheadSpot>;
+}
+const whole = (s: Partial<AheadSpot>) => s.date !== undefined && s.start !== undefined && s.end !== undefined && s.kind !== undefined && s.end > s.start;
+
+export async function saveAhead(put: Ahead[], del: string[], by: string) {
+  const at = new Date().toISOString();
+  const limit = daysIn(addMonths(monthOf(todayJst()), AHEAD_MONTHS + 1)).pop()!;
+  const rows = put.map((x) => {
+    const was = x.was ? cleanSpot(x.was) : null;
+    const item = { id: String(x.id ?? ''), was, set: cleanSpot(x.set), ...(x.cancel === true ? { cancel: true } : {}), state: x.state, memo: String(x.memo ?? '').slice(0, 200), once: x.once !== false, at, by } as Ahead;
+    const goal = { ...item.was, ...item.set };
+    if (!/^plan_[a-z0-9]{4,40}$/.test(item.id) || !['unchecked', 'tentative', 'fixed'].includes(item.state) || (was && !whole(was)) || !whole(goal) || goal.date! > limit) throw new HttpError(400, '予定の内容を読めませんでした');
+    return { id: item.id, day: was && was.date! < goal.date! ? was.date : goal.date, data: item };
+  });
+  await dailyBackup();
+  await tx(async (c) => {
+    if (del.length) await c.query('delete from hana.ahead where id = any($1)', [del]);
+    if (rows.length) await c.query('insert into hana.ahead (id, day, data) select id, day, data from jsonb_to_recordset($1::jsonb) as r(id text, day date, data jsonb) on conflict (id) do update set day = excluded.day, data = excluded.data', [JSON.stringify(rows)]);
+    await c.query('insert into hana.audit (by, action, detail) values ($1, $2, $3)', [by, '先の予定を変更', `${rows.length}件・取り消し${del.length}件`]);
+  });
+  return rows.map((r) => r.data);
+}
+
+/* ---------- 本人だけの自宅の場所 ---------- */
+
+/** 本人用リンクの鍵。renew で作り直すと、前のリンクは使えなくなる */
+export async function homeKey(staffId: string, renew: boolean, by: string) {
+  if (!(await getStaff()).some((s) => s.id === staffId)) throw new HttpError(404, 'この職員は名簿にいません');
+  const [row] = await q<{ token: string }>(`insert into hana.home_keys (staff_id, token) values ($1, $2) on conflict (staff_id) do update set token = ${renew ? 'excluded.token' : 'hana.home_keys.token'}, updated_at = now() returning token`, [staffId, randomToken(24)]);
+  await audit(by, renew ? '本人用リンクを作り直し' : '本人用リンクを表示', staffId);
+  return row.token;
+}
+
+export const homeKeyOf = async (staffId: string) => (await q<{ token: string }>('select token from hana.home_keys where staff_id = $1', [staffId]))[0]?.token ?? '';
 
 /* ---------- 正式保存 ---------- */
 
@@ -302,6 +355,7 @@ interface RecSql {
 const toRec = (r: RecSql): RecordRow => ({ staffId: r.staff_id, date: r.date, data: r.data, updatedAt: r.updated_at.toISOString(), updatedBy: r.updated_by });
 
 export const getRecords = async (month: string) => (await q<RecSql>(`${REC} where date >= $1::date and date < ($1::date + interval '1 month') order by date`, [`${month}-01`])).map(toRec);
+export const getRecordsBetween = async (from: string, to: string) => (await q<RecSql>(`${REC} where date between $1 and $2`, [from, to])).map(toRec);
 export const getRecord = async (staffId: string, date: string) => (await q<RecSql>(`${REC} where staff_id = $1 and date = $2`, [staffId, date])).map(toRec)[0] ?? null;
 
 /** 前回その車で記入した夜のメーター。翌朝の値の下書きに使う */
@@ -347,6 +401,7 @@ const TABLES: Record<string, string> = {
   months: 'month, doc, rev, created_at, created_by',
   publications: 'month, version, doc, names, changes, reason, line_text, published_at, published_by',
   records: 'staff_id, date, data, updated_at, updated_by',
+  ahead: 'id, day, data',
 };
 
 /** 管理者のパスワードと閲覧用アドレスは控えに入れない */

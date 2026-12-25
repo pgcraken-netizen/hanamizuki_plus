@@ -50,7 +50,7 @@ export default function Page() {
             </section>
           );
         })}
-        {date <= view.today && <Link className="btn sub big" href={`/s/${token}/record`}><Icon n="pen" />{today ? '今日の記入をする' : 'この日の記入をする'}</Link>}
+        {date <= view.today && <Link className="btn sub big" href={`/s/${token}/record`}><Icon n="pen" />{today ? '今日の予実記録をつける' : 'この日の予実記録をつける'}</Link>}
       </>}
     </main>
   );

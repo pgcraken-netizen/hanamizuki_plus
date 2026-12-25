@@ -158,6 +158,26 @@ export interface MonthDoc {
   hold?: Partial<Record<HoldKind, Record<string, Hold>>>;
 }
 
+/** 先の予定の確かさ。未確認＝いつもどおりに写しただけ／仮予定／確定 */
+export type AheadState = 'unchecked' | 'tentative' | 'fixed';
+export type AheadSpot = Pick<Visit, 'date' | 'start' | 'end' | 'kind' | 'staffId' | 'clientId' | 'title' | 'star' | 'support' | 'note'>;
+
+/** まだ作っていない月への予定。いつもの予定（写し）との違いだけを持つ */
+export interface Ahead {
+  id: string;
+  /** もとになる、いつもの予定。null は追加 */
+  was: AheadSpot | null;
+  /** 変える所だけ。追加のときは全部 */
+  set: Partial<AheadSpot>;
+  cancel?: boolean;
+  state: AheadState;
+  memo: string;
+  /** この日（期間）だけの変更。次の月へは写さない */
+  once: boolean;
+  at: string;
+  by: string;
+}
+
 export interface MonthRow {
   month: string;
   doc: MonthDoc;

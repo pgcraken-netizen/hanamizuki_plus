@@ -1,3 +1,4 @@
+import { buildVisits, isPlanned, traceDocs } from './ahead';
 import { applyOps, autoFill, candidates, compatOf, createMonth, dayCount, isActive, markCovers, type Ctx } from './engine';
 import { addMonths, daysIn, hm, md, mdw } from './time';
 import type { Change, Client, MonthDoc, Names, Op, Staff, Visit } from './types';
@@ -98,14 +99,15 @@ const visitCount = (doc: MonthDoc) => {
 };
 
 /** 1人で訪問する、入れ替えてもよい訪問か */
-const movable = (doc: MonthDoc, v: Visit) => v.kind === 'visit' && !!v.staffId && !v.star && !v.support && !doc.visits.some((o) => o.id !== v.id && o.date === v.date && o.start === v.start && o.clientId === v.clientId);
+const movable = (doc: MonthDoc, v: Visit) => v.kind === 'visit' && !!v.staffId && !v.star && !v.support && !isPlanned(v) && !doc.visits.some((o) => o.id !== v.id && o.date === v.date && o.start === v.start && o.clientId === v.clientId);
 
 function baseDoc(ctx: Ctx, month: string): MonthDoc {
   const now = ctx.docs[month];
-  const made = createMonth(ctx, month);
+  // 前の月がまだなら写しで補い、その日だけの変更は次の月へ持ちこまない
+  const made = createMonth({ ...ctx, docs: traceDocs(ctx, addMonths(month, -1)) }, month);
   // 先に入れた休みの希望を優先し、休みと重なる訪問や相性が × の担当は外す
   const roster = now ? now.roster : made.roster;
-  const visits = made.visits.map((v) => {
+  const visits = buildVisits(ctx, month, made.visits).map((v) => {
     const hold = v.clientId ? now?.hold?.clients?.[v.clientId] : undefined;
     const out: Visit = hold ? { ...v, check: `保留中の利用者様です${hold.memo ? `（${hold.memo}）` : ''}` } : v;
     if (!out.staffId || out.kind === 'off' || out.kind === 'free') return out;

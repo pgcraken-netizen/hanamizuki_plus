@@ -41,21 +41,21 @@ export default function Page() {
           <section className="card col tight"><h2>社有車貸与使用届</h2><p>距離の合計　<strong className="num">{sumKm(forms.shayou)} km</strong>　有料道路代　<strong className="num">{sumToll(forms.shayou).toLocaleString()}円</strong></p><div><button type="button" className="btn" onClick={() => get('shayou')}><Icon n="out" />Excelで出す</button></div></section>
           <section className="card col tight"><h2>個人所有車両使用届</h2><p>距離の合計　<strong className="num">{sumKm(forms.kojin)} km</strong>　金額　<strong className="num">{(yenFor(sumKm(forms.kojin), s.settings.yenPerKm) + sumToll(forms.kojin)).toLocaleString()}円</strong></p><div><button type="button" className="btn" onClick={() => get('kojin')}><Icon n="out" />Excelで出す</button></div></section>
         </div>
-        <section className="card"><h2>{staff.short}さんの記入</h2>
+        <section className="card"><h2>{staff.short}さんの予実記録</h2>
           <div style={{ overflowX: 'auto' }}><table className="table" style={{ marginTop: 8 }}><thead><tr><th>日付</th><th>車</th><th>メーター</th><th>距離</th><th>まわった順</th><th>予定との違い</th><th /></tr></thead><tbody>
             {days.map((d) => {
               const r = mine.get(d)?.data;
               const km = r ? kmOf(r) : null;
-              return <tr key={d} className="click" onClick={() => edit(d)}><td style={{ whiteSpace: 'nowrap' }}>{mdw(d)}</td>{r ? <><td>{CAR[r.car]}{r.carNote && `（${r.carNote}）`}</td><td className="num small">{r.meterStart && `${r.meterStart}→${r.meterEnd || '？'}`}</td><td className="num">{km !== null ? `${km} km` : r.car === 'company' || r.car === 'private' ? <span className="pill warn">まだ</span> : ''}</td><td className="small">{r.route}</td><td className="small">{r.diff === 'changed' ? '変更あり' : '予定どおり'} {r.diffNote}</td></> : <td colSpan={5} className="mut">{d <= s.today ? '記入がまだのようです' : ''}</td>}<td><button type="button" className="btn quiet" aria-label={`${mdw(d)}を直す`}><Icon n="pen" size={18} /></button></td></tr>;
+              return <tr key={d} className="click" onClick={() => edit(d)}><td style={{ whiteSpace: 'nowrap' }}>{mdw(d)}</td>{r ? <><td>{CAR[r.car]}{r.carNote && `（${r.carNote}）`}</td><td className="num small">{r.meterStart && `${r.meterStart}→${r.meterEnd || '？'}`}</td><td className="num">{km !== null ? `${km} km` : r.car === 'company' || r.car === 'private' ? <span className="pill warn">まだ</span> : ''}</td><td className="small">{r.route}</td><td className="small">{r.diff === 'changed' ? '変更あり' : '予定どおり'} {r.diffNote}</td></> : <td colSpan={5} className="mut">{d <= s.today ? '記録がまだのようです' : ''}</td>}<td><button type="button" className="btn quiet" aria-label={`${mdw(d)}を直す`}><Icon n="pen" size={18} /></button></td></tr>;
             })}
           </tbody></table></div>
-          {!days.length && <p style={{ marginTop: 10 }}>この月の予定と記入はありません。</p>}
-          <div style={{ marginTop: 12 }}><label className="f" style={{ width: 220 }}>ほかの日を記入する<input type="date" min={`${month}-01`} max={daysIn(month).pop()} value="" onChange={(e) => monthOf(e.target.value) === month && edit(e.target.value)} /></label></div>
+          {!days.length && <p style={{ marginTop: 10 }}>この月の予定と記録はありません。</p>}
+          <div style={{ marginTop: 12 }}><label className="f" style={{ width: 220 }}>ほかの日を記録する<input type="date" min={`${month}-01`} max={daysIn(month).pop()} value="" onChange={(e) => monthOf(e.target.value) === month && edit(e.target.value)} /></label></div>
         </section>
       </>}
       {date && staff && <Modal title={`${staff.short}さん　${jpDate(date)}`} onClose={() => setDate(null)}>
         <RecordForm key={date} initial={rec?.data ?? null} route={draftRoute(visits(date), s.names.clients)} vehicles={s.vehicles.filter((v) => v.active)} defaultVehicle={staff.vehicleId || s.vehicles.find((v) => v.staffId === staff.id)?.id || ''} busy={busy}
-          onSave={(data) => void run(async () => { await call('/api/admin/records', { staffId, date, data }); await load(); setDate(null); }, '記入できました')} />
+          onSave={(data) => void run(async () => { await call('/api/admin/records', { staffId, date, data }); await load(); setDate(null); }, '記録しました')} />
         {hist.length > 0 && <details><summary style={{ cursor: 'pointer', fontWeight: 700 }}>書き換えの記録</summary>{hist.map((h, i) => <p key={i} className="small">{stampJst(h.updatedAt)}　{h.updatedBy}　{CAR[h.data.car]} {kmOf(h.data) ?? '―'} km {h.data.route}</p>)}</details>}
       </Modal>}
     </>

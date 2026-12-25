@@ -17,6 +17,9 @@ create table if not exists hana.months (month text primary key, doc jsonb not nu
 create table if not exists hana.publications (id bigserial primary key, month text not null, version int not null, doc jsonb not null, names jsonb not null, changes jsonb not null default '[]', reason text not null default '', line_text text not null default '', published_at timestamptz not null default now(), published_by text not null default '', unique (month, version));
 create table if not exists hana.records (staff_id text not null, date date not null, data jsonb not null, updated_at timestamptz not null default now(), updated_by text not null default '', primary key (staff_id, date));
 create table if not exists hana.record_history (id bigserial primary key, staff_id text not null, date date not null, data jsonb not null, at timestamptz not null default now(), by text not null default '');
+create table if not exists hana.ahead (id text primary key, day date not null, data jsonb not null);
+create index if not exists ahead_day on hana.ahead (day);
+create table if not exists hana.home_keys (staff_id text primary key, token text not null, updated_at timestamptz not null default now());
 create table if not exists hana.backups (id bigserial primary key, day date not null, note text not null default '', data bytea not null, created_at timestamptz not null default now());
 create table if not exists hana.audit (id bigserial primary key, at timestamptz not null default now(), by text not null, action text not null, detail text not null default '');
 `;

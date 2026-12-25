@@ -19,6 +19,7 @@ export default function Page() {
     <>
       <h1>設定</h1>
       <Share />
+      <OwnLinks />
       <Import />
       <Station key={s.settings.stationName + s.settings.stationLat} />
       <Backups />
@@ -37,7 +38,7 @@ function Share() {
   return (
     <section className="card col">
       <h2>従業員の閲覧用アドレス</h2>
-      <p>このアドレスを知っている人は、ログインなしでシフトを見て、日々の記入ができます。グループLINEだけに貼ってください。</p>
+      <p>このアドレスを知っている人は、ログインなしでシフトを見て、予実記録ができます。グループLINEだけに貼ってください。</p>
       <div className="linebox">{url}</div>
       <div className="row">
         <button type="button" className="btn" onClick={async () => ((await copyText(url)) ? say('コピーしました') : say('コピーできませんでした。アドレスを選んでコピーしてください', true))}><Icon n="copy" />コピーする</button>
@@ -48,6 +49,35 @@ function Share() {
         <p>今までのアドレスでは、すぐに見られなくなります。退職された方がいるときなどに使ってください。新しいアドレスは、グループLINEに貼り直してください。</p>
         <button type="button" className="btn big" disabled={busy} onClick={() => void run(async () => { await call('/api/admin/settings', { action: 'reissue' }); await s.reload(); setAsk(false); }, '新しいアドレスになりました')}>新しくする</button>
       </Modal>}
+    </section>
+  );
+}
+
+/** 自宅は、このリンクを開いた本人の端末にだけ送る */
+function OwnLinks() {
+  const s = useStore();
+  const say = useSay();
+  const [busy, run] = useBusy();
+  const [shown, setShown] = useState<{ name: string; url: string } | null>(null);
+  const [who, setWho] = useState('');
+  const list = s.staff.filter((x) => !x.endDate || x.endDate >= s.today);
+  const get = (renew: boolean) => run(async () => {
+    const x = list.find((y) => y.id === who)!;
+    const { path } = await call<{ path: string }>('/api/admin/homekey', { staffId: x.id, renew });
+    const url = location.origin + path;
+    setShown({ name: x.short, url });
+    say((await copyText(url)) ? `${x.short}さんのリンクをコピーしました。ご本人にだけ送ってください` : '下のリンクを選んでコピーしてください');
+  });
+  return (
+    <section className="card col">
+      <h2>本人用リンク（予実記録の地図に、自分の自宅を出す）</h2>
+      <p>自宅の印は、このリンクを一度開いた端末にだけ出ます。グループではなく、<strong>ご本人だけにLINEで送ってください</strong>。開かなくても、シフトの閲覧と予実記録は今までどおり使えます。</p>
+      <div className="row">
+        <select aria-label="だれのリンクか" value={who} style={{ width: 260 }} onChange={(e) => { setWho(e.target.value); setShown(null); }}><option value="">職員を選んでください</option>{list.map((x) => <option key={x.id} value={x.id}>{x.short}さん{x.homeLat === null ? '（自宅の住所がまだ）' : ''}</option>)}</select>
+        <button type="button" className="btn" disabled={!who || busy} onClick={() => void get(false)}><Icon n="copy" />リンクをコピーする</button>
+        <button type="button" className="btn quiet" disabled={!who || busy} onClick={() => void get(true)}>前のリンクを止めて作り直す</button>
+      </div>
+      {shown && <div className="linebox">{shown.name}さん用{'\n'}{shown.url}</div>}
     </section>
   );
 }
@@ -114,7 +144,7 @@ function Backups() {
       <div className="row"><a className="btn" href="/api/admin/backup?now=1"><Icon n="out" />今の控えを保存する</a><button type="button" className="btn sub" onClick={() => file.current?.click()}>控えのファイルから戻す</button><input ref={file} type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setTarget({ file: f, label: f.name }); e.target.value = ''; }} /></div>
       {list.length > 0 && <details><summary style={{ cursor: 'pointer', fontWeight: 700, minHeight: 36 }}>自動の控え　{list.length}件</summary>{list.map((b) => <div key={b.id} className="row" style={{ borderTop: '1px solid var(--line)' }}><span className="grow">{stampJst(b.at)} <span className="mut">{b.note || '毎日の控え'}</span></span><a className="btn quiet" href={`/api/admin/backup?id=${b.id}`}>保存</a><button type="button" className="btn quiet" onClick={() => setTarget({ id: b.id, label: `${stampJst(b.at)}の控え` })}>戻す</button></div>)}</details>}
       {target && <Modal title="控えから戻しますか？" onClose={() => setTarget(null)}>
-        <p><strong>{target.label}</strong></p><p>名簿、シフト、日々の記入が、すべて控えの内容に置き換わります。今の内容は、戻す前に自動で控えをとります。管理者の一覧と閲覧用アドレスは変わりません。</p>
+        <p><strong>{target.label}</strong></p><p>名簿、シフト、予実記録が、すべて控えの内容に置き換わります。今の内容は、戻す前に自動で控えをとります。管理者の一覧と閲覧用アドレスは変わりません。</p>
         <button type="button" className="btn big" disabled={busy} onClick={() => void restore()}>{busy ? '戻しています…' : 'この控えに戻す'}</button>
       </Modal>}
     </section>

@@ -34,7 +34,7 @@ export const POST = api<Ctx>(async (req, { params }) => {
   const b = await body<{ staffId: string; date: string; data: unknown }>(req);
   const { staff, date } = await check((await params).token, b.staffId, b.date);
   const today = todayJst();
-  if (date > today) throw new HttpError(400, 'まだ来ていない日には記入できません');
+  if (date > today) throw new HttpError(400, 'まだ来ていない日は記録できません');
   if (date < addDays(today, -62)) throw new HttpError(400, '2か月より前の分は、管理者にお知らせください');
   await saveRecord(staff.id, date, cleanRecord(b.data), staff.short);
 });

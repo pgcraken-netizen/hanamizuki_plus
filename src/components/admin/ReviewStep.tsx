@@ -18,7 +18,7 @@ interface Saved { version: number; publishedAt: string; publishedBy: string; rea
 /** ⑤ 地図と時間の表を並べて見て、よければ確定する */
 export function ReviewStep({ day, setDay, goto }: { day: string; setDay: (d: string) => void; goto: (w: Warning) => void }) {
   const s = useStore();
-  const { ctx, month, names, clients, staff, settings } = s;
+  const { ctx, month, names, clients, settings } = s;
   const doc = ctx.docs[month];
   const busy = settings.busyCount;
   const [view, setView] = useState<View>('month');
@@ -41,7 +41,6 @@ export function ReviewStep({ day, setDay, goto }: { day: string; setDay: (d: str
     const extra: Pin[] = [];
     if (settings.stationLat !== null && settings.stationLng !== null) extra.push({ key: 'st', lat: settings.stationLat, lng: settings.stationLng, color: '', big: '', tip: settings.stationName, kind: 'station' });
     if (view === 'day') {
-      for (const x of staff) if (x.homeLat !== null && x.homeLng !== null && (only ? only === x.id : by.some((r) => r.id === x.id))) extra.push({ key: `h${x.id}`, lat: x.homeLat, lng: x.homeLng, color: x.color, big: surnameInitial(x.short), tip: `${x.short}さんの自宅`, kind: 'home' });
       const r = visitPins(by, names, places, only);
       return { pins: [...extra, ...r.pins.map((p) => (changedIds.has(p.key) ? { ...p, ring: true } : p))], missing: r.missing };
     }
@@ -62,7 +61,7 @@ export function ReviewStep({ day, setDay, goto }: { day: string; setDay: (d: str
       }
     }
     return { pins: out, missing: [...none] };
-  }, [visits, names, places, only, view, staff, settings, changedIds]);
+  }, [visits, names, places, only, view, settings, changedIds]);
 
   const move = (n: number) => {
     let d = addDays(shown, view === 'week' ? n * 7 : n);
