@@ -143,7 +143,7 @@ function Backups() {
   return (
     <section className="card col"><h2>控え</h2>
       <p>毎日、その日の最初の変更の前に自動で控えをとります。大切な節目には、パソコンにも保存しておくと安心です。</p>
-      <div className="row"><a className="btn" href="/api/admin/backup?now=1"><Icon n="out" />今の控えを保存する</a><button type="button" className="btn sub" onClick={() => file.current?.click()}>控えのファイルから戻す</button><input ref={file} type="file" accept=".gz,.json" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setTarget({ file: f, label: f.name }); e.target.value = ''; }} /></div>
+      <div className="row"><a className="btn" href="/api/admin/backup?now=1"><Icon n="out" />今の控えを保存する</a><button type="button" className="btn sub" onClick={() => file.current?.click()}>控えのファイルから戻す</button><input ref={file} type="file" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setTarget({ file: f, label: f.name }); e.target.value = ''; }} /></div>
       {list.length > 0 && <details><summary style={{ cursor: 'pointer', fontWeight: 700, minHeight: 36 }}>自動の控え　{list.length}件</summary>{list.map((b) => <div key={b.id} className="row" style={{ borderTop: '1px solid var(--line)' }}><span className="grow">{stampJst(b.at)} <span className="mut">{b.note || '毎日の控え'}</span></span><a className="btn quiet" href={`/api/admin/backup?id=${b.id}`}>保存</a><button type="button" className="btn quiet" onClick={() => setTarget({ id: b.id, label: `${stampJst(b.at)}の控え` })}>戻す</button></div>)}</details>}
       {target && <Modal title="控えから戻しますか？" onClose={() => setTarget(null)}>
         <p><strong>{target.label}</strong></p><p>名簿、シフト、日々の記入が、すべて控えの内容に置き換わります。今の内容は、戻す前に自動で控えをとります。管理者の一覧と閲覧用アドレスは変わりません。</p>
