@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { MapView, dayRows, visitPins, type Pin } from '@/components/VisitMap';
 import { Icon, Modal, Seg, call, copyText, useBusy, useSay } from '@/components/ui';
-import { diffDocs, warningsFor } from '@/lib/engine';
+import { diffDocs, warningsFor, type Warning } from '@/lib/engine';
 import { changeLines, loadRows, monthClients, type ChangeLine } from '@/lib/month';
 import { surnameInitial } from '@/lib/names';
 import { WD, addDays, dayOf, daysIn, jpDate, jpMonth, mdw, mondayOf, monthOf, stampJst, weekDates, weekday } from '@/lib/time';
@@ -15,7 +15,7 @@ type View = 'month' | 'week' | 'day';
 interface Saved { version: number; publishedAt: string; publishedBy: string; reason: string; changes: Change[]; lineText: string }
 
 /** ⑤ 地図と時間の表を並べて見て、よければ確定する */
-export function ReviewStep({ day, setDay, goto }: { day: string; setDay: (d: string) => void; goto: (d: string) => void }) {
+export function ReviewStep({ day, setDay, goto }: { day: string; setDay: (d: string) => void; goto: (w: Warning) => void }) {
   const s = useStore();
   const { ctx, month, names, clients, staff, settings } = s;
   const doc = ctx.docs[month];
@@ -104,7 +104,7 @@ export function ReviewStep({ day, setDay, goto }: { day: string; setDay: (d: str
   );
 }
 
-function Confirm({ changes, goto }: { changes: Change[]; goto: (d: string) => void }) {
+function Confirm({ changes, goto }: { changes: Change[]; goto: (w: Warning) => void }) {
   const s = useStore();
   const { ctx, month, names } = s;
   const doc = ctx.docs[month];
@@ -145,7 +145,7 @@ function Confirm({ changes, goto }: { changes: Change[]; goto: (d: string) => vo
         {left > 0 && <p><span className="pill warn">相性の確認がまだ {left}名</span></p>}
         {KINDS.map(([k, t]) => {
           const l = warns.filter((w) => w.type === k);
-          return l.length ? <details key={k}><summary className="sum"><span className={`mark ${l[0].level}`}>{l[0].level === 'info' ? 'i' : '!'}</span>{t}　{l.length}件</summary><Warnings list={l} onPick={(w) => goto(w.date!)} /></details> : null;
+          return l.length ? <details key={k}><summary className="sum"><span className={`mark ${l[0].level}`}>{l[0].level === 'info' ? 'i' : '!'}</span>{t}　{l.length}件</summary><Warnings list={l} onPick={goto} /></details> : null;
         })}
         {info.length > 0 && <details><summary className="sum"><span className="mark info">i</span>担当の偏りのお知らせ　{info.length}件</summary><Warnings list={info} /></details>}
         {!warns.some((w) => w.level !== 'info') && !holds.length && !left && <p>気になるところはありません。</p>}

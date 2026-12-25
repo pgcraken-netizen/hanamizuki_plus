@@ -14,7 +14,7 @@ import { NewVisit, VisitPanel } from './VisitPanel';
 import { Warnings } from './Warnings';
 
 /** ④ 休みの希望を入れ、案から選び、行程表で手直しする */
-export function MakeStep({ day, setDay }: { day: string; setDay: (d: string) => void }) {
+export function MakeStep({ day, setDay, focus }: { day: string; setDay: (d: string) => void; focus?: string | null }) {
   const s = useStore();
   const editMonth = useEditMonth();
   const say = useSay();
@@ -41,7 +41,7 @@ export function MakeStep({ day, setDay }: { day: string; setDay: (d: string) => 
       {tab === 'fix' && !doc.prep && <>
         {lacking.length > 0 && <div className="card row"><span className="mark">!</span><p className="grow"><strong>予定がまだない利用者様が{lacking.length}名います。</strong>　{lacking.slice(0, 5).map((c) => c.name).join('・')}{lacking.length > 5 && ' ほか'}</p>
           <button type="button" className="btn sub" onClick={() => { s.edit(lacking.flatMap((c) => ruleVisits(c, month).map((visit) => ({ t: 'put' as const, visit })))); say('名簿の条件から予定を入れました。担当を決めてください'); }}>名簿の条件から予定を入れる</button></div>}
-        <FixStep day={day} setDay={setDay} holidays={s.holidays} />
+        <FixStep focus={focus} day={day} setDay={setDay} holidays={s.holidays} />
       </>}
     </div>
   );
@@ -92,12 +92,12 @@ function Plans({ onPick }: { onPick: (p: MonthPlan) => void }) {
   );
 }
 
-function FixStep({ day, setDay, holidays }: { day: string; setDay: (d: string) => void; holidays: Record<string, string> }) {
+function FixStep({ day, setDay, holidays, focus }: { focus?: string | null; day: string; setDay: (d: string) => void; holidays: Record<string, string> }) {
   const s = useStore();
   const say = useSay();
   const { ctx, names, month } = s;
   const [view, setView] = useState<'week' | 'day'>('week');
-  const [sel, setSel] = useState<string | null>(null);
+  const [sel, setSel] = useState<string | null>(focus ?? null);
   const [slot, setSlot] = useState<Slot | null>(null);
   const [more, setMore] = useState(false);
   const [big, setBig] = useState(false);

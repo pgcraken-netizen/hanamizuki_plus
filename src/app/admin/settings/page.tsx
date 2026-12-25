@@ -1,9 +1,9 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ImportKoutei } from '@/components/admin/ImportKoutei';
 import { useStore } from '@/components/admin/store';
 import { Icon, Modal, call, copyText, useBusy, useSay } from '@/components/ui';
-import type { ImportWeek } from '@/lib/importer';
-import { addDays, md, monthOf, stampJst } from '@/lib/time';
+import { monthOf, stampJst } from '@/lib/time';
 import type { Settings } from '@/lib/types';
 
 interface Info { admins: { id: string; login: string; name: string }[]; log: { at: string; by: string; action: string; detail: string }[] }
@@ -53,45 +53,13 @@ function Share() {
 }
 
 function Import() {
-  const s = useStore();
-  const [busy, run] = useBusy();
-  const file = useRef<HTMLInputElement>(null);
-  const [weeks, setWeeks] = useState<ImportWeek[] | null>(null);
-  const [pick, setPick] = useState<number[]>([]);
-  const [result, setResult] = useState<{ visits: number; newClients: string[]; unknownStaff: string[] } | null>(null);
-  const read = (f: File) => run(async () => {
-    const { parseKouteihyo } = await import('@/lib/importer');
-    let w: ImportWeek[];
-    try {
-      w = await parseKouteihyo(await f.arrayBuffer(), s.today);
-    } catch {
-      throw new Error('このファイルは読めませんでした。行程表のExcel（.xlsx）を選んでください');
-    }
-    if (!w.length) throw new Error('行程表のシートが見つかりませんでした');
-    // 同じ週のシートが重なるときは、あとのシートを選んでおく
-    const last = new Map(w.map((x, i) => [x.monday, i]));
-    setWeeks(w);
-    setPick(w.map((_, i) => i).filter((i) => w[i].monday >= addDays(s.today, -42) && last.get(w[i].monday) === i));
-    setResult(null);
-  });
-  const send = () => run(async () => {
-    await s.flush();
-    const r = await call<NonNullable<typeof result>>('/api/admin/import', { weeks: pick.map((i) => weeks![i]) });
-    setResult(r);
-    setWeeks(null);
-    await s.reload();
-  }, '取り込みました');
+  const [open, setOpen] = useState(() => location.hash === '#import');
   return (
-    <section className="card col">
-      <h2>今の行程表Excelを取り込む</h2>
-      <p>最初の「先月分」や、今までの週を読み込みます。先に「名簿」へ職員を入れてください。名簿にない利用者様は、自動で足されます。</p>
-      <div><button type="button" className="btn sub" disabled={busy} onClick={() => file.current?.click()}>{busy ? '読んでいます…' : 'Excelを選ぶ'}</button><input ref={file} type="file" accept=".xlsx" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void read(f); e.target.value = ''; }} /></div>
-      {result && <div className="linebox">{`訪問 ${result.visits}件を取り込みました。`}{result.newClients.length ? `\n名簿に足した利用者様：${result.newClients.join('、')}` : ''}{result.unknownStaff.length ? `\n名簿にない職員（取り込んでいません）：${result.unknownStaff.join('、')}` : ''}</div>}
-      {weeks && <Modal title="取り込む週を選んでください" onClose={() => setWeeks(null)}>
-        <p className="mut">選んだ週が、アプリの中で置き換わります。ほかの週はそのままです。</p>
-        <div className="grid2" style={{ maxHeight: 380, overflow: 'auto' }}>{weeks.map((w, i) => [w, i] as const).reverse().map(([w, i]) => <label key={i} className="check"><input type="checkbox" checked={pick.includes(i)} onChange={(e) => setPick(e.target.checked ? [...pick.filter((k) => weeks[k].monday !== w.monday), i] : pick.filter((k) => k !== i))} /><span>{w.monday.slice(0, 4)}年 {md(w.monday)}の週<br /><span className="mut">{w.sheet}・訪問{w.items.filter((x) => x.kind === 'visit').length}件</span></span></label>)}</div>
-        <button type="button" className="btn big" disabled={busy || !pick.length || pick.length > 30} onClick={() => void send()}>{busy ? '取り込んでいます…' : `${pick.length}週を取り込む`}</button>
-      </Modal>}
+    <section className="card col" id="import">
+      <h2>今の行程表Excelを読み込む</h2>
+      <p>最初の「先月分」や、Excelで作った週をアプリに入れます。読み込む前に、使う情報を画面で確かめられます。</p>
+      <div><button type="button" className="btn sub" onClick={() => setOpen(true)}><Icon n="table" />読み込みを始める</button></div>
+      {open && <ImportKoutei onClose={() => setOpen(false)} />}
     </section>
   );
 }

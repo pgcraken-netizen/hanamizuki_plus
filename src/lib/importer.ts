@@ -62,11 +62,27 @@ const OLD_GRID = Array.from({ length: 24 + 27 + 1 }, (_, i) => DAY_START + i * 1
 const NEW_GRID: number[] = [];
 for (let t = DAY_START; t <= DAY_END; t += t >= 780 && t < 930 ? 5 : 10) NEW_GRID.push(t);
 
-export async function parseKouteihyo(buf: ArrayBuffer | Uint8Array, today: string): Promise<ImportWeek[]> {
-  const zip = await JSZip.loadAsync(buf);
+export interface Skipped { sheet: string; reason: string }
+export interface ImportFile { weeks: ImportWeek[]; skipped: Skipped[] }
+
+export const parseKouteihyo = async (buf: ArrayBuffer | Uint8Array, today: string) => (await readKouteihyo(buf, today)).weeks;
+
+/** 行程表ではないファイルを選んだときに、何のファイルで、どうすればよいかを伝える */
+function wrongFile(text: string): string {
+  if (/出勤簿/.test(text)) return 'これは出勤簿のようです。ここでは使いません。行程表のExcelを選んでください';
+  if (/使用届/.test(text)) return 'これは車の使用届のようです。使用届は、日々の記入からアプリが作るので読み込みません。行程表のExcelを選んでください';
+  if (/勤務表/.test(text)) return 'これは勤務表のようです。勤務の印は、行程表から作られます。行程表のExcelを選んでください';
+  return '行程表のシートが見つかりませんでした。7行目に「9時」「10時」と時刻が並んでいるExcelを選んでください';
+}
+
+export async function readKouteihyo(buf: ArrayBuffer | Uint8Array, today: string): Promise<ImportFile> {
+  const head = new Uint8Array(buf instanceof Uint8Array ? buf.slice(0, 2) : buf.slice(0, 2));
+  if (head[0] === 0x1f && head[1] === 0x8b) throw new Error('これは控えのファイルのようです。「設定」の「控えのファイルから戻す」で読み込んでください');
+  if (head[0] === 0xd0 && head[1] === 0xcf) throw new Error('古い形式のExcel（.xls）か、パスワード付きのExcelのようです。Excelで開き、パスワードなしの「.xlsx」で保存し直してください');
+  const zip = await JSZip.loadAsync(buf).catch(() => { throw new Error('Excelとして読めませんでした。行程表のExcel（.xlsx）を選んでください'); });
   const read = async (p: string) => (await zip.file(p)?.async('string')) ?? '';
   const wb = await read('xl/workbook.xml');
-  if (!wb) throw new Error('Excel（.xlsx）として読めませんでした');
+  if (!wb) throw new Error('Excelとして読めませんでした。行程表のExcel（.xlsx）を選んでください');
   const rels = new Map([...(await read('xl/_rels/workbook.xml.rels')).matchAll(/<Relationship\b[^>]*>/g)].map((m) => [attr(m[0], 'Id'), attr(m[0], 'Target') ?? '']));
   const shared = [...(await read('xl/sharedStrings.xml')).matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>|<si\/>/g)].map((m) => textOf(m[1] ?? ''));
   const styles = await read('xl/styles.xml');
@@ -82,18 +98,21 @@ export async function parseKouteihyo(buf: ArrayBuffer | Uint8Array, today: strin
   const fonts = [...block('fonts').matchAll(/<font\b[^>]*?(?:\/>|>([\s\S]*?)<\/font>)/g)].map((m) => color(/<color\b[^>]*>/.exec(m[1] ?? '')?.[0]));
   const xfs = [...block('cellXfs').matchAll(/<xf\b[^>]*>/g)].map((m) => ({ fill: fills[Number(attr(m[0], 'fillId') ?? 0)] ?? '', red: fonts[Number(attr(m[0], 'fontId') ?? 0)] === 'FF0000' }));
 
-  const out: ImportWeek[] = [];
+  const weeks: ImportWeek[] = [];
+  const skipped: Skipped[] = [];
   for (const m of wb.matchAll(/<sheet\b[^>]*>/g)) {
     const title = unesc(attr(m[0], 'name') ?? '');
     const target = rels.get(attr(m[0], 'r:id')) ?? '';
     const xml = await read(target.startsWith('/') ? target.slice(1) : `xl/${target}`);
-    const week = xml && parseSheet(title, xml, shared, xfs, today);
-    if (week) out.push(week);
+    const week = xml ? parseSheet(title, xml, shared, xfs, today) : 'シートの中身が空です';
+    if (typeof week === 'string') skipped.push({ sheet: title.trim(), reason: week });
+    else weeks.push(week);
   }
-  return out;
+  if (!weeks.length) throw new Error(wrongFile(`${skipped.map((x) => x.sheet).join(' ')} ${shared.join(' ')}`.normalize('NFKC').replace(/\s/g, '')));
+  return { weeks, skipped };
 }
 
-function parseSheet(title: string, xml: string, shared: string[], xfs: { fill: string; red: boolean }[], today: string): ImportWeek | null {
+function parseSheet(title: string, xml: string, shared: string[], xfs: { fill: string; red: boolean }[], today: string): ImportWeek | string {
   const cells = new Map<string, { v: string; fill: string; red: boolean }>();
   for (const m of xml.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
     const ref = attr(m[1], 'r')!;
@@ -113,7 +132,7 @@ function parseSheet(title: string, xml: string, shared: string[], xfs: { fill: s
     if (v.startsWith('13時')) h13 = c;
     if (v.startsWith('14時')) h14 = c;
   }
-  if (h13 !== 31 || !h14) return null;
+  if (h13 !== 31 || !h14) return '時刻の並びが行程表と違います';
   const grid = h14 - h13 === 12 ? NEW_GRID : OLD_GRID;
   const lastCol = 7 + grid.length - 2;
   const time = (c: number) => grid[Math.min(grid.length - 1, Math.max(0, c - 7))];
@@ -123,7 +142,7 @@ function parseSheet(title: string, xml: string, shared: string[], xfs: { fill: s
     const v = at(r, 1)?.v;
     if (v && /^\d+$/.test(v)) days.push({ row: r, dom: Number(v) });
   }
-  if (days.length < 5) return null;
+  if (days.length < 5) return '日にちの数字が入っていません';
 
   // 見出しの期間は直し忘れがあるので、シート名と日付の列を優先して月曜日を決める
   const header = [...Array(80).keys()].map((c) => at(1, c)?.v ?? '').join(' ').normalize('NFKC');
@@ -142,7 +161,7 @@ function parseSheet(title: string, xml: string, shared: string[], xfs: { fill: s
       }
     }
   }
-  if (!monday) return null;
+  if (!monday) return 'シート名の日付と、表の日にちが合いません';
 
   const rm = /([①-⑳])\s*(\d{1,2})\/(\d{1,2})/.exec((at(1, 1)?.v ?? '').replace(/　/g, ' '));
   let rev: ImportWeek['rev'] = null;

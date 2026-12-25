@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyClient, emptyDoc, emptyRecord, emptyStaff, defaultSettings } from '@/lib/defaults';
 import { applyOps, buildNames, candidates, compatOf, createMonth, diffDocs, diffOps, markPublished, proposePlans, syncStaff, warningsFor, type Ctx } from '@/lib/engine';
 import { buildOp, changeLines, loadLevel, personState, proposeMonth } from '@/lib/month';
-import { parseKouteihyo } from '@/lib/importer';
+import { parseKouteihyo, readKouteihyo } from '@/lib/importer';
 import { applyWeeks } from '@/lib/importApply';
 import { lineText } from '@/lib/line';
 import { kinmuSheet, kouteiSheet, rosterTotals } from '@/lib/sheet';
@@ -186,6 +186,13 @@ describe('Excel', () => {
     expect(w.monday).toBe('2026-12-14');
     const out = applyWeeks([w], S, C, {});
     expect(out.docs['2026-12'].visits.map((v) => [v.date, v.start, v.end, v.staffId, v.clientId])).toEqual(d.visits.map((v) => [v.date, v.start, v.end, v.staffId, v.clientId]));
+  });
+  it('行程表ではないファイルは、何のファイルかを伝えて断る', async () => {
+    const kinmu = await sheetXlsx([kinmuSheet(dec(), buildNames(S, C), {})]);
+    await expect(readKouteihyo(kinmu, '2026-12-14')).rejects.toThrow(/行程表/);
+    await expect(readKouteihyo(new Uint8Array([0x1f, 0x8b, 1]), '2026-12-14')).rejects.toThrow(/控え/);
+    await expect(readKouteihyo(new Uint8Array([0xd0, 0xcf, 1]), '2026-12-14')).rejects.toThrow(/xlsx/);
+    await expect(readKouteihyo(new Uint8Array([1, 2, 3]), '2026-12-14')).rejects.toThrow(/読めません/);
   });
   it('勤務表を作れる', async () => {
     const m = kinmuSheet(dec(), buildNames([...S.slice(0, 3), { ...S[3], inRoster: false }], C), { '2026-12-23': '架空の祝日' });
