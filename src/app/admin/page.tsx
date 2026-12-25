@@ -100,7 +100,7 @@ export default function Page() {
         </>}
       </div>
       {!doc ? <Start setLoad={setLoad} /> : <>
-        <ol className="flow">
+        <ol className="flow" data-step={now}>
           {STEPS.map(([k, t], n) => (
             <li key={k}><button type="button" className={mark(k)} aria-current={now === k ? 'step' : undefined} disabled={k === 'review' && !!doc.prep} onClick={() => move(k)}>
               <i>{ok[k] ? <Icon n="check" size={18} w={2.6} /> : n + 1}</i><span className="grow"><b>{t}</b><small>{status[k]}</small></span><em className={`mk ${mark(k)}`}>{MARK[mark(k)]}</em></button></li>

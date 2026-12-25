@@ -71,6 +71,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const say = useCallback((text: string, bad = false) => setT((o) => ({ text, bad, n: (o?.n ?? 0) + 1 })), []);
   useEffect(() => {
     if (!t) return;
+    // お助けキャラクターが、続けて困っていないかを見る
+    if (t.bad) dispatchEvent(new Event('hana-bad'));
     const id = setTimeout(() => setT(null), t.bad ? 7000 : 3200);
     return () => clearTimeout(id);
   }, [t]);

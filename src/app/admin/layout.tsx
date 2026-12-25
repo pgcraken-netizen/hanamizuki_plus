@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Fragment, type ReactNode } from 'react';
+import { Helper, HelperSwitch } from '@/components/admin/Helper';
 import { StoreProvider, useStore } from '@/components/admin/store';
 import { Icon, Loading, ToastProvider, call, type IconName } from '@/components/ui';
 
@@ -19,6 +20,7 @@ function Side() {
       <Link href="/admin"><img src="/logo.png" alt="訪問看護ステーション 花みずきプラス" style={{ width: 172, display: 'block' }} /></Link>
       <nav aria-label="メニュー">
         {NAV.map(([group, items]) => <Fragment key={group}><span className="group">{group}</span>{items.map(([href, label, icon]) => <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}><Icon n={icon} />{label}</Link>)}</Fragment>)}
+        <HelperSwitch />
       </nav>
       <div className="foot col tight" style={{ marginTop: 'auto' }}>
         <img className="petal" src="/flower.png" alt="" />
@@ -39,6 +41,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
         ) : <Loading />}
       >
         <div className="shell"><Side /><main className="main">{children}</main></div>
+        <Helper />
       </StoreProvider>
     </ToastProvider>
   );
