@@ -1,13 +1,14 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { StoreProvider, useStore } from '@/components/admin/store';
 import { Icon, Loading, ToastProvider, call, type IconName } from '@/components/ui';
 
-const NAV: [string, string, IconName][] = [
-  ['/admin', '毎月のシフト', 'cal'], ['/admin/change', '急な変更', 'swap'], ['/admin/map', '訪問マップ', 'map'],
-  ['/admin/compat', '相性の確認', 'heart'], ['/admin/list', '名簿', 'people'], ['/admin/forms', '使用届', 'car'], ['/admin/settings', '設定', 'gear'],
+const NAV: [string, [string, string, IconName][]][] = [
+  ['毎月の作業', [['/admin', '毎月のシフト', 'cal']]],
+  ['困ったとき', [['/admin/change', '急な変更', 'swap']]],
+  ['見る・直す', [['/admin/map', '訪問マップ', 'map'], ['/admin/list', '名簿', 'people'], ['/admin/forms', '使用届', 'car'], ['/admin/settings', '設定', 'gear']]],
 ];
 
 function Side() {
@@ -17,7 +18,7 @@ function Side() {
     <aside className="side">
       <Link href="/admin"><img src="/logo.png" alt="訪問看護ステーション 花みずきプラス" style={{ width: 172, display: 'block' }} /></Link>
       <nav aria-label="メニュー">
-        {NAV.map(([href, label, icon]) => <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}><Icon n={icon} />{label}</Link>)}
+        {NAV.map(([group, items]) => <Fragment key={group}><span className="group">{group}</span>{items.map(([href, label, icon]) => <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}><Icon n={icon} />{label}</Link>)}</Fragment>)}
       </nav>
       <div className="foot col tight" style={{ marginTop: 'auto' }}>
         <img className="petal" src="/flower.png" alt="" />

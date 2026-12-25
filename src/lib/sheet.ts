@@ -72,7 +72,7 @@ export interface KouteiSheet extends SheetModel {
 
 const COLS = [1.75, 1.38, 1, 1, 1, 1, ...Array(18).fill(1.75), ...Array(6).fill(0.75), ...Array(30).fill(0.88), ...Array(12).fill(1.75), 1, 1, 1, 1, 1.38, 4.5, 5.5];
 const NAME_R = LAST + 1;
-const COUNT_COL = NAME_R + 5;
+export const COUNT_COL = NAME_R + 5;
 const TOTAL_COL = COUNT_COL + 1;
 
 export function colName(n: number) {

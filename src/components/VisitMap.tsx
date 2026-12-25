@@ -5,14 +5,14 @@ import { surnameInitial } from '@/lib/names';
 import { hm } from '@/lib/time';
 import type { Names, Visit } from '@/lib/types';
 
-export interface Pin { key: string; lat: number; lng: number; color: string; big: string; small?: string; tip: string; kind: 'visit' | 'home' | 'station'; dim?: boolean; dragId?: string }
+export interface Pin { key: string; lat: number; lng: number; color: string; big: string; small?: string; tip: string; kind: 'visit' | 'home' | 'station'; dim?: boolean; ring?: boolean; dragId?: string }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 function html(p: Pin) {
   if (p.kind === 'home') return `<div class="pin"><svg viewBox="0 0 34 42"><path d="M3 18 17 5l14 13v15H3z" fill="#fff" stroke="${p.color}" stroke-width="3.5" stroke-linejoin="round"/></svg><b style="color:${p.color};top:18px">${esc(p.big)}</b></div>`;
   if (p.kind === 'station') return `<div class="pin"><svg viewBox="0 0 34 42"><circle cx="17" cy="21" r="14" fill="#fff" stroke="#C21A4B" stroke-width="3"/></svg><img src="/flower.png" alt="" style="position:absolute;left:5px;top:10px;width:24px"></div>`;
-  return `<div class="pin"><svg viewBox="0 0 34 42"><path d="M17 41C17 41 32 26 32 16A15 15 0 0 0 2 16C2 26 17 41 17 41z" fill="${p.color}" stroke="#fff" stroke-width="2"/></svg><b>${esc(p.big)}<small>${esc(p.small ?? '')}</small></b></div>`;
+  return `<div class="pin"><svg viewBox="0 0 34 42"><path d="M17 41C17 41 32 26 32 16A15 15 0 0 0 2 16C2 26 17 41 17 41z" fill="${p.color}" stroke="${p.ring ? '#c4160a' : '#fff'}" stroke-width="${p.ring ? 4 : 2}"/></svg><b>${esc(p.big)}<small>${esc(p.small ?? '')}</small></b></div>`;
 }
 
 /** 国土地理院の地図に、訪問先のピンを立てる */
@@ -36,6 +36,7 @@ export function MapView({ pins, onDrag, onPick }: { pins: Pin[]; onDrag?: (id: s
     });
     return () => {
       dead = true;
+      map.current?.map.stop();
       map.current?.map.remove();
       map.current = null;
     };
@@ -69,7 +70,7 @@ export function MapView({ pins, onDrag, onPick }: { pins: Pin[]; onDrag?: (id: s
     const key = pins.map((p) => p.key).join();
     if (pins.length && fitted.current !== key) {
       fitted.current = key;
-      m.map.fitBounds(m.L.latLngBounds(pins.map((p) => [p.lat, p.lng] as [number, number])).pad(0.15), { maxZoom: 14 });
+      m.map.fitBounds(m.L.latLngBounds(pins.map((p) => [p.lat, p.lng] as [number, number])).pad(0.15), { maxZoom: 14, animate: false });
     }
   }, [pins, ready]);
 

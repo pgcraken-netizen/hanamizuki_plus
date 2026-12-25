@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
 import { emptyClient, emptyDoc, emptyRecord, emptyStaff, defaultSettings } from '@/lib/defaults';
 import { applyOps, buildNames, candidates, compatOf, createMonth, diffDocs, diffOps, markPublished, proposePlans, syncStaff, warningsFor, type Ctx } from '@/lib/engine';
+import { buildOp, changeLines, loadLevel, personState, proposeMonth } from '@/lib/month';
 import { parseKouteihyo } from '@/lib/importer';
 import { applyWeeks } from '@/lib/importApply';
 import { lineText } from '@/lib/line';
@@ -75,6 +76,59 @@ describe('勤務表と行程表のつながり', () => {
   });
 });
 
+describe('毎月の5つの手順', () => {
+  const ok = (...ids: string[]) => ({ ok: Object.fromEntries(ids.map((i) => [i, 'ok' as const])), memo: '', at: '', by: '' });
+  // s1 に 3件、s2 に 0件の月曜日。1月は名簿と相性だけ確かめた状態
+  const setup = () => {
+    const d = month('2026-12', [visit('v1', '2026-12-14', 540, 's1', 'c1'), visit('v2', '2026-12-14', 630, 's1', 'c2'), visit('v3', '2026-12-14', 840, 's1', 'c1')]);
+    const base = ctx({ '2026-12': d });
+    const prep: MonthDoc = { ...createMonth(base, '2027-01'), visits: [], prep: true, compat: { c1: ok('s1', 's2'), c2: ok('s1', 's2') } };
+    return ctx({ '2026-12': d, '2027-01': prep });
+  };
+  it('先月とくらべて、入る人・終わる人・お休みの人が分かる', () => {
+    expect(personState({ ...S[0], startDate: '2027-01-05' }, '2027-01')?.state).toBe('new');
+    expect(personState({ ...S[0], endDate: '2026-12-31' }, '2027-01')?.state).toBe('gone');
+    expect(personState({ ...S[0], endDate: '2027-01-10' }, '2027-01')?.state).toBe('ends');
+    expect(personState({ ...S[0], leaves: [{ from: '2027-01-10', to: '', note: '産休' }] }, '2027-01')?.state).toBe('leave');
+    expect(personState(S[0], '2027-01')?.state).toBe('same');
+    expect(personState({ ...S[0], endDate: '2026-10-31' }, '2027-01')).toBeNull();
+  });
+  it('案は3つで、ならす案は件数の多い人から相性 ○ の人へ移す', () => {
+    const [same, even] = proposeMonth(setup(), '2027-01');
+    expect(same.doc.visits.filter((v) => v.date === '2027-01-11').map((v) => v.staffId)).toEqual(['s1', 's1', 's1']);
+    expect(same.doc.prep).toBeUndefined();
+    expect(even.moved).toBeGreaterThan(0);
+    expect(even.max).toBeLessThan(same.max);
+    expect(even.doc.visits.every((v) => ['s1', 's2'].includes(v.staffId!))).toBe(true);
+  });
+  it('先に入れたお休みと、相性 × の人を避ける', () => {
+    const c = setup();
+    let d = applyOps(c.docs['2027-01'], [{ t: 'roster', staffId: 's1', date: '2027-01-11', cell: { plan: '有' } }]);
+    d = { ...d, compat: { ...d.compat, c2: { ...ok('s2'), ok: { s1: 'ng', s2: 'ok' } } } };
+    const [same] = proposeMonth({ ...c, docs: { ...c.docs, '2027-01': d } }, '2027-01');
+    expect(same.doc.roster.s1['2027-01-11'].plan).toBe('有');
+    expect(same.doc.visits.some((v) => v.staffId === 's1' && (v.date === '2027-01-11' || v.clientId === 'c2'))).toBe(false);
+  });
+  it('案を選んだあとも、元に戻せる。保留と確認の記録も同じ', () => {
+    const c = setup();
+    const a = c.docs['2027-01'];
+    const b = applyOps(a, [buildOp(proposeMonth(c, '2027-01')[0].doc), { t: 'hold', kind: 'staff', id: 's1', value: { memo: 'x', at: '', by: '' } }, { t: 'checked', kind: 'staff', value: { at: '', by: '' } }]);
+    expect(b.prep).toBeUndefined();
+    expect(b.visits.length).toBeGreaterThan(0);
+    const back = applyOps(b, diffOps(b, a));
+    expect(back.prep).toBe(true);
+    expect(back.visits).toEqual([]);
+    expect(back.hold?.staff).toEqual({});
+    expect(back.checked?.staff).toBeUndefined();
+  });
+  it('忙しさの段と、変わったところの言葉', () => {
+    expect([0, 2, 3, 5, 6].map((n) => loadLevel(n, 6))).toEqual([0, 1, 2, 3, 4]);
+    const a = dec();
+    const b = applyOps(a, [{ t: 'put', visit: { ...a.visits[0], staffId: 's2' } }]);
+    expect(changeLines(diffDocs(a, b), buildNames(S, C))[0]).toMatchObject({ kind: '担当', who: '春野　空様', before: '9:00 桃井', after: '9:00 藤咲' });
+  });
+});
+
 describe('警告と候補', () => {
   it('重なり、相性 ×、件数の多さを知らせる', () => {
     const d = { ...dec(), compat: { c1: { ok: { s1: 'ng' as const }, memo: '', at: '', by: '' } } };
@@ -110,8 +164,9 @@ describe('正式保存と従業員の画面', () => {
     expect(doc.weekRevs['2026-12-21'].n).toBe(1);
   });
   it('LINE の文面に利用者様の名前が入らない', () => {
-    const t = lineText(changes, buildNames(S, C), '担当が変わりました。', 'https://example.jp/s/x', { n: 2 });
+    const t = lineText(changes, buildNames(S, C), '担当が変わりました。', 'https://example.jp/s/x', { n: 2 }, '第2版（12/13 9:00 登録）');
     expect(t).toContain('②');
+    expect(t).toContain('第2版');
     expect(t).toContain('藤咲');
     expect(t).not.toMatch(/春野|月岡/);
   });

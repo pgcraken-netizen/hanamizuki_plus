@@ -1,7 +1,7 @@
 'use client';
 import { useMemo, useRef, useState, type PointerEvent as PE } from 'react';
 import { DAY_END, DAY_START } from '@/lib/engine';
-import { TIME_COLS, colToTime, geometry, kouteiSheet, sheetSvg, timeToCol, type KouteiSheet } from '@/lib/sheet';
+import { COUNT_COL, TIME_COLS, colToTime, geometry, kouteiSheet, sheetSvg, timeToCol, type KouteiSheet } from '@/lib/sheet';
 import { hm, monthOf } from '@/lib/time';
 import type { MonthDoc, Names, Visit } from '@/lib/types';
 
@@ -15,6 +15,8 @@ interface Props {
   selected?: string | null;
   marks?: Map<string, 'red' | 'yellow'>;
   minWidth?: number;
+  /** 右の件数に付ける、忙しさの色 */
+  load?: (date: string, staffId: string) => { n: number; level: number };
   onSelect?: (v: Visit) => void;
   onEmpty?: (s: Slot) => void;
   onMove?: (v: Visit, to: Slot) => void;
@@ -23,7 +25,7 @@ interface Props {
 const pct = (n: number, all: number) => `${(n / all) * 100}%`;
 
 /** 行程表。Excel と同じ絵の上に、つかんで動かせる透明なマスを重ねる */
-export function Koutei({ docs, names, monday, days, selected, marks, minWidth = 980, onSelect, onEmpty, onMove }: Props) {
+export function Koutei({ docs, names, monday, days, selected, marks, minWidth = 980, load, onSelect, onEmpty, onMove }: Props) {
   const m: KouteiSheet = useMemo(() => kouteiSheet(docs, names, monday, { days, showOpenRow: !!onMove }), [docs, names, monday, days, onMove]);
   const g = useMemo(() => geometry(m), [m]);
   const svg = useMemo(() => sheetSvg(m), [m]);
@@ -113,6 +115,10 @@ export function Koutei({ docs, names, monday, days, selected, marks, minWidth = 
           <button key={r.row} type="button" tabIndex={-1} aria-hidden className="rowhit" style={{ top: pct(g.y[r.row - 1], g.height), height: pct(g.y[r.row] - g.y[r.row - 1], g.height) }}
             onClick={(e) => onEmpty({ date: r.date, staffId: r.staffId, start: Math.min(DAY_END - 30, Math.floor(timeAt(at(e.clientX, e.clientY).x) / 30) * 30) })} />
         ))}
+        {load && m.rowInfo.filter((r) => r.staffId && docs[monthOf(r.date)]).map((r) => {
+          const { n, level } = load(r.date, r.staffId!);
+          return n > 0 && <b key={`n${r.row}`} className={`load rowload l${level}`} style={{ left: pct(g.x[COUNT_COL - 1], g.width), width: pct(g.x[COUNT_COL] - g.x[COUNT_COL - 1], g.width), top: pct(g.y[r.row - 1], g.height), height: pct(g.y[r.row] - g.y[r.row - 1], g.height) }}>{n}</b>;
+        })}
         {onSelect && hits.map((h) => (
           <button key={h.v.id} type="button" title={h.name} aria-label={h.name} aria-pressed={selected === h.v.id}
             className={`hit${selected === h.v.id ? ' sel' : ''}${h.v.staffId ? '' : ' open'}${marks?.has(h.v.id) ? ` warned${marks.get(h.v.id) === 'yellow' ? ' y' : ''}` : ''}`}

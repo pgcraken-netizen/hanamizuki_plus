@@ -8,7 +8,7 @@ import { holidayMap, parseHolidayCsv } from '@/lib/holidays';
 import type { ImportWeek } from '@/lib/importer';
 import { applyWeeks } from '@/lib/importApply';
 import { firstPublishText, lineText } from '@/lib/line';
-import { addMonths, daysIn, mondayOf, monthOf, todayJst } from '@/lib/time';
+import { addMonths, daysIn, mondayOf, monthOf, stampJst, todayJst } from '@/lib/time';
 import type { Change, Client, Holiday, MonthDoc, MonthRow, Names, Op, Publication, RecordRow, Settings, Staff, Vehicle, VisitRecord } from '@/lib/types';
 import { randomToken } from './auth';
 import { q, tx } from './db';
@@ -158,7 +158,8 @@ export async function makeMonth(month: string, by: string) {
   await dailyBackup();
   const ctx = await buildCtx(q, [addMonths(month, -3), addMonths(month, -1)]);
   if (!ctx.staff.some((s) => s.name)) throw new HttpError(400, '先に職員の名簿を登録してください');
-  const doc = createMonth(ctx, month);
+  // 名簿と相性を確かめてから予定を作るので、はじめは勤務の印だけを入れておく
+  const doc: MonthDoc = { ...createMonth(ctx, month), visits: [], prep: true };
   const rows = await q('insert into hana.months (month, doc, created_by, updated_by) values ($1, $2, $3, $3) on conflict do nothing returning month', [month, doc, by]);
   if (!rows.length) throw new HttpError(409, 'この月の表はもうあります');
   await audit(by, '月の表を作成', month);
@@ -167,7 +168,7 @@ export async function makeMonth(month: string, by: string) {
 export async function dropDraft(month: string, by: string) {
   await dailyBackup('作り直す前');
   await tx(async (c) => {
-    if ((await c.query('select 1 from hana.publications where month = $1 limit 1', [month])).rowCount) throw new HttpError(409, '正式保存した月は、作り直せません');
+    if ((await c.query('select 1 from hana.publications where month = $1 limit 1', [month])).rowCount) throw new HttpError(409, '確定した月は、作り直せません');
     await c.query('delete from hana.months where month = $1', [month]);
   });
   await audit(by, '作成中の表を消して作り直し', month);
@@ -209,17 +210,18 @@ export async function publish(months: string[], reason: string, by: string, orig
     const names = buildNames(await getStaff(run), await getClients(run));
     const all: Change[] = [];
     let first = '';
-    const saved: { month: string; id: string }[] = [];
+    const saved: { month: string; id: string; version: number }[] = [];
     const revs: { n: number; date: string }[] = [];
     for (const month of [...months].sort()) {
       const [m] = await run<{ doc: MonthDoc }>('select doc from hana.months where month = $1 for update', [month]);
       if (!m) throw new HttpError(404, 'この月の表はまだありません');
+      if (m.doc.prep) throw new HttpError(409, 'まだシフトの案を選んでいません');
       const [prev] = await run<PubSql>('select * from hana.publications where month = $1 order by version desc limit 1', [month]);
       const { doc, changes } = markPublished(prev?.doc ?? null, m.doc, today);
       if (prev && !changes.length && JSON.stringify(prev.doc) === JSON.stringify(doc)) continue;
       await run('update hana.months set doc = $2, rev = rev + 1, updated_at = now(), updated_by = $3 where month = $1', [month, doc, by]);
       const [row] = await run<{ id: string }>('insert into hana.publications (month, version, doc, names, changes, reason, published_by) values ($1, $2, $3, $4, $5::jsonb, $6, $7) returning id', [month, (prev?.version ?? 0) + 1, doc, names, JSON.stringify(changes), reason, by]);
-      saved.push({ month, id: row.id });
+      saved.push({ month, id: row.id, version: (prev?.version ?? 0) + 1 });
       if (!prev) first = month;
       all.push(...changes);
       for (const ch of changes) {
@@ -228,9 +230,10 @@ export async function publish(months: string[], reason: string, by: string, orig
       }
     }
     if (!saved.length) throw new HttpError(409, '前に保存したときから変わった所がありません');
+    const stamp = `${saved.map((x) => `${saved.length > 1 ? `${Number(x.month.slice(5))}月 ` : ''}第${x.version}版`).join('・')}（${stampJst(new Date().toISOString())} 登録）`;
     const link = (path: string) => `${origin}/s/${settings.shareToken}${path}`;
     const firstDate = all.map((x) => x.date).sort()[0];
-    const text = first ? firstPublishText(first, link(`/week?d=${daysIn(first)[0]}`)) : lineText(all, names, reason, link(`/week?d=${firstDate ?? today}`), revs.length ? revs[revs.length - 1] : null);
+    const text = first ? firstPublishText(first, link(`/week?d=${daysIn(first)[0]}`), stamp) : lineText(all, names, reason, link(`/week?d=${firstDate ?? today}`), revs.length ? revs[revs.length - 1] : null, stamp);
     for (const s of saved) await run('update hana.publications set line_text = $2 where id = $1', [s.id, text]);
     await run('insert into hana.audit (by, action, detail) values ($1, $2, $3)', [by, '正式保存', saved.map((s) => s.month).join('・')]);
     return { months: saved.map((s) => s.month), lineText: text, changes: all };

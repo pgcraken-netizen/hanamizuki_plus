@@ -2,7 +2,7 @@ import { hm, md, mdw, maru } from './time';
 import type { Change, Names } from './types';
 
 /** LINE に貼る文面。利用者様の名前は入れない */
-export function lineText(changes: Change[], names: Names, reason: string, url: string, rev: { n: number } | null): string {
+export function lineText(changes: Change[], names: Names, reason: string, url: string, rev: { n: number } | null, stamp = ''): string {
   const visible = changes.filter((c) => c.type !== 'roster');
   const dates = [...new Set(changes.flatMap((c) => (c.before && c.before.date !== c.date ? [c.before.date, c.date] : [c.date])))].sort();
   const span = dates.length === 0 ? '' : dates.length <= 3 ? dates.map(mdw).join('・') : `${mdw(dates[0])}〜${mdw(dates[dates.length - 1])}`;
@@ -31,6 +31,7 @@ export function lineText(changes: Change[], names: Names, reason: string, url: s
   const lines = [...by].map(([who, list]) => `・${who}：${list.slice(0, 6).join('、')}${list.length > 6 ? ` ほか${list.length - 6}件` : ''}`);
   return [
     `【花みずき＋ シフト更新】${span}${rev ? ` ${maru(rev.n)}` : ''}`.trim(),
+    ...(stamp ? [stamp] : []),
     reason.trim() || 'シフトを更新しました。',
     ...lines,
     '変化点はこちら（赤字の所です）',
@@ -38,6 +39,6 @@ export function lineText(changes: Change[], names: Names, reason: string, url: s
   ].join('\n');
 }
 
-export function firstPublishText(month: string, url: string) {
-  return [`【花みずき＋】${Number(month.slice(5, 7))}月のシフトができました`, 'こちらから見られます。', url].join('\n');
+export function firstPublishText(month: string, url: string, stamp = '') {
+  return [`【花みずき＋】${Number(month.slice(5, 7))}月のシフトができました`, ...(stamp ? [stamp] : []), 'こちらから見られます。', url].join('\n');
 }

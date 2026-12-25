@@ -67,7 +67,7 @@ export default function Page() {
     if (months.length) {
       const r = await call<{ lineText: string }>('/api/admin/month', { action: 'publish', months, reason });
       setLine(r.lineText);
-    } else say('作成中の表に入れました。正式保存すると、従業員に見えます');
+    } else say('作成中の表に入れました。確定すると、従業員に見えます');
     await s.reload();
     setStaff('');
     setPicked([]);

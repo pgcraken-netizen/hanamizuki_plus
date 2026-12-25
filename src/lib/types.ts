@@ -121,6 +121,16 @@ export interface Compat {
   by: string;
 }
 
+/** 名簿の確認や保留を、いつ誰が付けたか */
+export interface Stamp {
+  at: string;
+  by: string;
+}
+export type HoldKind = 'staff' | 'clients' | 'compat';
+export interface Hold extends Stamp {
+  memo: string;
+}
+
 export interface MonthDoc {
   month: string;
   visits: Visit[];
@@ -133,6 +143,12 @@ export interface MonthDoc {
   /** 週（月曜の日付）ごとの更新回数と更新日 */
   weekRevs: Record<string, { n: number; date: string }>;
   memo: string;
+  /** 名簿と相性を確かめている途中で、まだ予定を作っていない月 */
+  prep?: boolean;
+  /** 職員と利用者様の顔ぶれを確かめた記録 */
+  checked?: Partial<Record<'staff' | 'clients', Stamp>>;
+  /** まだ決められないことの控え。職員または利用者様の id ごと */
+  hold?: Partial<Record<HoldKind, Record<string, Hold>>>;
 }
 
 export interface MonthRow {
@@ -152,7 +168,11 @@ export type Op =
   | { t: 'roster'; staffId: string; date: string; cell: RosterCell | null }
   | { t: 'compat'; clientId: string; value: Compat | null }
   | { t: 'conference'; date: string; on: boolean }
-  | { t: 'memo'; memo: string };
+  | { t: 'memo'; memo: string }
+  | { t: 'checked'; kind: 'staff' | 'clients'; value: Stamp | null }
+  | { t: 'hold'; kind: HoldKind; id: string; value: Hold | null }
+  /** 予定をまるごと入れ替える（案を選んだとき） */
+  | { t: 'build'; visits: Visit[]; roster: MonthDoc['roster']; conference: string[]; prep?: boolean };
 
 export interface Change {
   type: 'add' | 'cancel' | 'staff' | 'time' | 'date' | 'other' | 'roster';

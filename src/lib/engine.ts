@@ -91,13 +91,31 @@ export function applyOps(src: MonthDoc, ops: Op[]): MonthDoc {
       doc.conference = doc.conference.filter((d) => d !== op.date);
       if (op.on) doc.conference.push(op.date);
     } else if (op.t === 'memo') doc.memo = op.memo;
+    else if (op.t === 'checked') doc.checked = { ...doc.checked, [op.kind]: op.value ?? undefined };
+    else if (op.t === 'hold') {
+      const list = { ...doc.hold?.[op.kind] };
+      if (op.value) list[op.id] = op.value;
+      else delete list[op.id];
+      doc.hold = { ...doc.hold, [op.kind]: list };
+    } else if (op.t === 'build') {
+      doc.visits = op.visits.filter((v) => monthOf(v.date) === doc.month);
+      doc.roster = op.roster;
+      doc.conference = [...op.conference];
+      if (op.prep) doc.prep = true;
+      else delete doc.prep;
+    }
   }
   return doc;
 }
 
 /** before を after に変える操作の並び。取り消し（元に戻す）に使う */
-export function diffOps(before: MonthDoc, after: MonthDoc): Op[] {
+export function diffOps(from: MonthDoc, after: MonthDoc): Op[] {
   const ops: Op[] = [];
+  let before = from;
+  if (!before.prep !== !after.prep) {
+    ops.push({ t: 'build', visits: after.visits, roster: after.roster, conference: after.conference, prep: after.prep });
+    before = applyOps(before, ops);
+  }
   for (const sid of new Set([...Object.keys(before.roster), ...Object.keys(after.roster)])) {
     const a = before.roster[sid] ?? {};
     const b = after.roster[sid] ?? {};
@@ -120,6 +138,12 @@ export function diffOps(before: MonthDoc, after: MonthDoc): Op[] {
   for (const d of before.conference) if (!after.conference.includes(d)) ops.push({ t: 'conference', date: d, on: false });
   for (const d of after.conference) if (!before.conference.includes(d)) ops.push({ t: 'conference', date: d, on: true });
   if (before.memo !== after.memo) ops.push({ t: 'memo', memo: after.memo });
+  for (const kind of ['staff', 'clients'] as const) if (before.checked?.[kind] !== after.checked?.[kind]) ops.push({ t: 'checked', kind, value: after.checked?.[kind] ?? null });
+  for (const kind of ['staff', 'clients', 'compat'] as const) {
+    const a = before.hold?.[kind] ?? {};
+    const b = after.hold?.[kind] ?? {};
+    for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) if (a[id] !== b[id]) ops.push({ t: 'hold', kind, id, value: b[id] ?? null });
+  }
   return ops;
 }
 
@@ -292,20 +316,27 @@ export function createMonth(ctx: Ctx, month: string): MonthDoc {
   for (const m of sourceMonths) for (const v of ctx.docs[m]?.visits ?? []) if (v.clientId) known.add(v.clientId);
   for (const c of ctx.clients) {
     if (known.has(c.id)) continue;
-    for (const r of c.rules) {
-      const start = parseHm(r.start);
-      if (start === null) continue;
-      const dates = days.filter((d) => weekday(d) === r.weekday && isActive(c, d));
-      const use = r.frequency === 'weekly' ? dates : r.frequency === 'biweekly' ? dates.filter((_, i) => i % 2 === 0) : dates.slice(0, 1);
-      for (const date of use) {
-        if (covered.has(`${c.id}/${r.weekday}`)) continue;
-        for (let i = 0; i < Math.max(1, r.people); i++) {
-          doc.visits.push({ id: newId('v'), date, start, end: start + (r.minutes || 30), kind: 'visit', staffId: null, clientId: c.id, star: i > 0, check: '名簿の条件から新しく作りました' });
-        }
+    doc.visits.push(...ruleVisits(c, month, covered));
+  }
+  return doc;
+}
+
+/** 名簿の訪問条件から、その月の仮の予定を作る */
+export function ruleVisits(c: Client, month: string, covered = new Set<string>()): Visit[] {
+  const out: Visit[] = [];
+  const days = daysIn(month);
+  for (const r of c.rules) {
+    const start = parseHm(r.start);
+    if (start === null || covered.has(`${c.id}/${r.weekday}`)) continue;
+    const dates = days.filter((d) => weekday(d) === r.weekday && isActive(c, d));
+    const use = r.frequency === 'weekly' ? dates : r.frequency === 'biweekly' ? dates.filter((_, i) => i % 2 === 0) : dates.slice(0, 1);
+    for (const date of use) {
+      for (let i = 0; i < Math.max(1, r.people); i++) {
+        out.push({ id: newId('v'), date, start, end: start + (r.minutes || 30), kind: 'visit', staffId: null, clientId: c.id, star: i > 0, check: '名簿の条件から新しく作りました' });
       }
     }
   }
-  return doc;
+  return out;
 }
 
 /** 名簿の在籍やお休み期間の変更を、これからの日付の表に反映する */

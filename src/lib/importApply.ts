@@ -29,6 +29,7 @@ export function applyWeeks(weeks: ImportWeek[], staff: Staff[], clients: Client[
     const dates = importDates(w);
     for (const m of new Set(dates.map(monthOf))) {
       const doc = (out[m] ??= emptyDoc(m));
+      delete doc.prep;
       doc.visits = doc.visits.filter((v) => !dates.includes(v.date));
       doc.conference = doc.conference.filter((d) => !dates.includes(d));
       if (dates.some((d) => monthOf(d) === m)) doc.weekRevs[w.monday] = w.rev ?? { n: 1, date: w.monday };
