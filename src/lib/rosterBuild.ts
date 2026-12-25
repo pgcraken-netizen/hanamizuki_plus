@@ -1,4 +1,4 @@
-import { emptyClient, emptyStaff, emptyVehicle } from './defaults';
+import { LIC, emptyClient, emptyStaff, emptyVehicle, jobOf, licenseOfJob } from './defaults';
 import { DAY_END } from './engine';
 import type { ImportWeek } from './importer';
 import { nameKey, surname } from './names';
@@ -24,18 +24,22 @@ export interface Row<T> {
   /** はじめから選んでおくか */
   pick: boolean;
   similar: { id: string; name: string }[];
+  /** お名前が1文字違いで、訪問の曜日と時刻も同じなので、同じ方とみなした相手の id */
+  assumed?: string;
+  /** 行程表での別の書き方（1文字違い）。同じ方とみて1人にまとめたもの */
+  twin?: { key: string; name: string };
 }
 export interface Roster { staff: Row<Staff>[]; clients: Row<Client>[]; vehicles: Row<Vehicle>[]; missing: { staff: string[]; clients: string[] } }
 
-interface Person<L> { key: string; keys: string[]; line: L; guess: Partial<L>; from: string[]; warns: string[]; old: boolean; short?: string }
+interface Person<L> { key: string; keys: string[]; line: L; guess: Partial<L>; from: string[]; warns: string[]; old: boolean; short?: string; twin?: { key: string; name: string } }
 
 const FIELD: Record<string, string> = {
-  license: '資格', employment: '働き方', workdays: '勤務の曜日', workFrom: '勤務の始まり', workTo: '勤務の終わり', transport: '移動手段', homeAddress: '自宅の住所', startDate: '始まる日', endDate: '終わる日',
+  job: '職種', jobs: '訪問する職種', employment: '働き方', workdays: '勤務の曜日', workFrom: '勤務の始まり', workTo: '勤務の終わり', transport: '移動手段', homeAddress: '自宅の住所', startDate: '始まる日', endDate: '終わる日',
   postal: '郵便番号', address: '住所', rules: '訪問の条件', note: 'メモ', given: '相性', color: '色', vehicleId: '使う車', plate: '車両No.', staffId: 'おもに使う人',
 };
 const FREQ = { weekly: '', biweekly: '（隔週）', monthly: '（月1回）', bimonthly: '（2か月に1回）' };
-export const rulesText = (r: VisitRule[]) => r.map((x) => `${WD[x.weekday]}${x.start} ${x.minutes}分${x.license === 'any' ? '' : x.license === 'Ns' ? ' 看護師' : ' 作業療法士'}${x.people > 1 ? ` ${x.people}名` : ''}${FREQ[x.frequency]}`).join('、');
-const show = (k: string, v: unknown) => (k === 'workdays' ? (v as number[]).map((d) => WD[d]).join('') : k === 'rules' ? rulesText(v as VisitRule[]) : k === 'license' ? (v === 'Ns' ? '看護師' : '作業療法士') : String(v));
+export const rulesText = (r: VisitRule[]) => r.map((x) => `${WD[x.weekday]}${x.start} ${x.minutes}分${x.license === 'any' ? '' : ` ${LIC[x.license]}`}${x.people > 1 ? ` ${x.people}名` : ''}${FREQ[x.frequency]}`).join('、');
+const show = (k: string, v: unknown) => (k === 'workdays' ? (v as number[]).map((d) => WD[d]).join('') : k === 'rules' ? rulesText(v as VisitRule[]) : String(v));
 const marks = (c: Compat) => Object.entries(c.ok).map((x) => x.join(':')).sort().join();
 const blank = (v: unknown) => v === '' || v === null || v === undefined || (Array.isArray(v) && !v.length);
 const mode = (list: number[]) => [...new Set(list)].sort((a, b) => list.filter((x) => x === b).length - list.filter((x) => x === a).length || a - b)[0];
@@ -85,6 +89,23 @@ const near1 = (a: string, b: string) => {
   return a.length === b.length && Array.from(a).filter((c, i) => c !== Array.from(b)[i]).length === 1;
 };
 
+/** 1文字違いで、名字が同じで、同じ曜日・時刻に訪問がある方は、書きまちがいとみて同じ方の候補にする */
+const samePerson = (a: string, ar: VisitRule[] = [], b: string, br: VisitRule[] = []) => a !== b && a.length === b.length && near1(a, b) && a.slice(0, 2) === b.slice(0, 2) && ar.some((x) => br.some((y) => x.weekday === y.weekday && x.start === y.start));
+
+/** 相性の○×の付き方から、その職員が看護師かリハビリ職かを推定する。はっきりしないときは空 */
+function guessJob(short: string, lines: ClientLine[]): string {
+  const rows = lines.filter((l) => l.compat?.[short] && l.jobs);
+  const kind = (l: ClientLine) => [/看護/.test(l.jobs!), /OT|PT|ST|療法/i.test(l.jobs!)].join();
+  const rate = (k: string) => {
+    const l = rows.filter((x) => kind(x) === k);
+    return l.length < 5 ? null : l.filter((x) => x.compat![short] === 'ok').length / l.length;
+  };
+  const ns = rate('true,false');
+  const mixed = rows.filter((x) => /OT|PT|ST|療法/i.test(x.jobs!) && x.compat![short] === 'ok').length;
+  if (ns === null) return '';
+  return ns < 0.1 ? (mixed >= 3 ? '作業療法士' : '') : '看護師';
+}
+
 export interface BuildInput {
   sources: Source[];
   staff: Staff[];
@@ -93,10 +114,12 @@ export interface BuildInput {
   today: string;
   /** 「同じ方」と人が選んだ結び付け。空文字は「新しい方」 */
   link: Record<string, string>;
+  /** 今の表での、その利用者様の訪問の曜日と時刻。名簿に条件がない方の照合に使う */
+  visits?: Record<string, VisitRule[]>;
   idOf: (key: string) => string;
 }
 
-export function buildRoster({ sources, staff, clients, vehicles, today, link, idOf }: BuildInput): Roster {
+export function buildRoster({ sources, staff, clients, vehicles, today, link, visits, idOf }: BuildInput): Roster {
   const sp: Person<StaffLine>[] = [];
   const cp: Person<ClientLine>[] = [];
   const add = <L extends { name: string }>(list: Person<L>[], line: L, from: string, partial: boolean) => {
@@ -155,7 +178,16 @@ export function buildRoster({ sources, staff, clients, vehicles, today, link, id
     const ends = work.flatMap((r) => r.w.items.filter((x) => x.staff === n && x.day === r.day && x.kind === 'off' && x.end >= DAY_END).map((x) => x.start));
     if (work.length >= 4 && ends.length * 10 >= work.length * 7 && mode(ends) < DAY_END - 30) p.guess.workTo = hm(mode(ends));
   }
-  const known = [...staff.map((s) => ({ keys: [s.short, s.name, ...s.aliases].filter(Boolean).map(nameKey), license: s.license })), ...sp.map((p) => ({ keys: p.keys, license: p.line.license }))];
+  /* 相性の列の見出しにしかいない職員も、名簿に足す候補にする */
+  const lines = sorted.flatMap((s) => (s.type === 'table' && s.kind === 'clients' ? s.clients.map((l) => ({ l, from: `${s.file}「${s.sheet}」` })) : []));
+  for (const h of new Set(lines.flatMap((x) => Object.keys(x.l.compat ?? {})))) {
+    const k = nameKey(h);
+    if (staff.some((s) => [s.short, s.name, ...s.aliases].some((n) => n && nameKey(n) === k))) continue;
+    const p = add(sp, { name: h } as StaffLine, lines.find((x) => x.l.compat?.[h])!.from, true);
+    p.short ??= h;
+    if (!p.line.job) p.guess.job = guessJob(h, lines.map((x) => x.l));
+  }
+  const known = [...staff.map((s) => ({ keys: [s.short, s.name, ...s.aliases].filter(Boolean).map(nameKey), license: s.license })), ...sp.map((p) => ({ keys: p.keys, license: p.line.job ? licenseOfJob(p.line.job) : p.guess.job ? licenseOfJob(p.guess.job) : undefined }))];
   const licOf = (n: string) => known.find((k) => k.license && k.keys.includes(nameKey(n)))?.license;
   const texts = new Map<string, { name: string; weeks: Set<number>; yellow: string[]; n: number }>();
   used.forEach((w, i) => w.items.forEach((x) => {
@@ -167,8 +199,12 @@ export function buildRoster({ sources, staff, clients, vehicles, today, link, id
     texts.set(nameKey(x.text), t);
   }));
   for (const [k, t] of texts) {
-    const p = add(cp, { name: t.name } as ClientLine, weeksFrom, false);
-    p.guess.rules = rulesFromWeeks(k, used, licOf);
+    const rules = rulesFromWeeks(k, used, licOf);
+    // 名簿と行程表で1文字だけ違う方は、曜日と時刻も同じなら1人にまとめる
+    const twin = find(cp, t.name, false) || link[`w:${k}`] === '' ? [] : cp.filter((x) => ![...texts.keys()].some((y) => x.keys.includes(y)) && samePerson(k, rules, x.key, x.line.rules));
+    if (twin.length === 1) Object.assign(twin[0], { twin: { key: k, name: t.name }, keys: [...twin[0].keys, k] });
+    const p = add(cp, { name: twin[0]?.line.name ?? t.name } as ClientLine, weeksFrom, false);
+    p.guess.rules = rules;
     (p.guess as { color?: string }).color = t.yellow.length * 2 > t.n ? t.yellow[0] : '';
     p.old = Math.max(...t.weeks) < used.length - 4;
     if (p.old) p.warns.push('近い4週の行程表に訪問がありません');
@@ -212,6 +248,7 @@ export function buildRoster({ sources, staff, clients, vehicles, today, link, id
   const alias = <T extends { name: string; aliases: string[] }>(cur: T, p: Person<{ name: string }>, extra: string[]) => {
     const has = [cur.name, ...extra, ...cur.aliases].map(nameKey);
     const more = p.keys.some((k) => has.includes(k)) || extra.some((x) => p.keys.some((k) => k.startsWith(nameKey(x)))) ? [] : [p.line.name];
+    if (p.twin && !has.includes(p.twin.key)) more.push(p.twin.name);
     return more.length ? { ...cur, aliases: [...cur.aliases, ...more] } : cur;
   };
 
@@ -228,7 +265,7 @@ export function buildRoster({ sources, staff, clients, vehicles, today, link, id
   let added = 0;
   const staffRows = ranked.map((p): Row<Staff> => {
     const cur = current(staff, p, 's', (x) => [x.short]);
-    const { name, short: _s, note, ...sure } = p.line;
+    const { name, short: _s, note, license: _l, ...sure } = p.line;
     const plain = name.replace(/[\s　]/g, '');
     // 区切りのない4文字のお名前は、名字を2文字とみて、確かめてもらう
     const guessed = !shortFor(p) && Array.from(plain).length === 4;
@@ -236,17 +273,19 @@ export function buildRoster({ sources, staff, clients, vehicles, today, link, id
     const warns = [...p.warns];
     if (cur) {
       const base = alias(cur, p, [cur.short]);
-      const r = compare(base, { ...sure, note } as Partial<Staff>, {});
+      const r = compare({ ...base, job: jobOf(base) }, { ...sure, note } as Partial<Staff>, {});
+      r.over.license = licenseOfJob(jobOf(r.over));
       return { key: p.key, ...r, state: base !== cur && r.state === 'same' ? 'fill' : r.state, fills: base !== cur ? [...r.fills, '別の書き方'] : r.fills, from: p.from, warns, pick: r.state !== 'same' || base !== cur, similar: [] };
     }
     const id = idOf(`s:${p.key}`);
-    if (!p.line.license) warns.push('資格が分からないので、仮に看護師にしています');
+    if (!p.line.job) warns.push(p.guess.job ? `職種は、相性の○×の付き方から「${p.guess.job}」とみています` : '職種が分からないので、仮に看護師にしています');
     if (guessed) warns.push(`名字は「${s}」とみています`);
     if (!s) warns.push('名字と名前の区切りが分かりません。「直す」で確かめてください');
     if (nameKey(name) === nameKey(s || '-')) warns.push('下のお名前が分かりません');
     const full = s && !/[\s　]/.test(name) && plain.length > Array.from(s).length ? `${plain.slice(0, s.length)}　${plain.slice(s.length)}` : name.replace(/ /g, '　');
     const r = compare({ ...emptyStaff(id, top + ++added), name: full, short: s || full }, {}, {});
-    const value = { ...r.value, ...p.guess, ...sure, note: note ?? '' } as Staff;
+    const job = p.line.job || p.guess.job || '看護師';
+    const value = { ...r.value, ...p.guess, ...sure, job, license: licenseOfJob(job), note: note ?? '' } as Staff;
     return { key: p.key, value, over: value, state: 'new', diffs: [], fills: [], from: p.from, warns, pick: true, similar: staff.filter((x) => near1(nameKey(x.name), p.key) || nameKey(x.short) === nameKey(s || '-')).map((x) => ({ id: x.id, name: x.name })).slice(0, 4) };
   });
 
@@ -258,10 +297,14 @@ export function buildRoster({ sources, staff, clients, vehicles, today, link, id
     return rows.length === 1 ? rows[0].value.id : undefined;
   };
 
+  const seenRules = (x: Client) => visits?.[x.id] ?? [];
   const ctop = Math.max(0, ...clients.map((x) => x.sort));
   let cadded = 0;
   const clientRows = cp.map((p): Row<Client> => {
-    const cur = current(clients, p, 'c', () => []);
+    const exact = current(clients, p, 'c', () => []);
+    const like1 = exact || link[`c:${p.key}`] !== undefined ? [] : clients.filter((x) => samePerson(nameKey(x.name), [...x.rules, ...seenRules(x)], p.key, p.line.rules ?? p.guess.rules) && !cp.some((y) => y !== p && y.keys.includes(nameKey(x.name))));
+    const cur = exact ?? (like1.length === 1 ? like1[0] : undefined);
+    const extra = { ...(p.twin && { twin: p.twin }), ...(!exact && cur && { assumed: cur.id }) };
     const { name, compat, note, ...sure } = p.line;
     // 備考に「複数名」とある方は、行程表の★から2人で行く曜日を読む
     if (sure.rules && /複数/.test(note ?? '')) sure.rules = sure.rules.map((r) => ({ ...r, people: p.guess.rules?.find((g) => g.weekday === r.weekday)?.people ?? r.people }));
@@ -272,14 +315,15 @@ export function buildRoster({ sources, staff, clients, vehicles, today, link, id
       const r = compare(base, { ...sure, note, given } as Partial<Client>, p.guess as Partial<Client>);
       // 住所が変わるときは、地図の場所を探し直してもらう
       if (r.over.address !== cur.address) Object.assign(r.over, { lat: null, lng: null });
-      return { key: p.key, ...r, state: base !== cur && r.state === 'same' ? 'fill' : r.state, fills: base !== cur ? [...r.fills, '別の書き方'] : r.fills, from: p.from, warns: [], pick: r.state !== 'same' || base !== cur, similar: [] };
+      return { key: p.key, ...r, state: base !== cur && r.state === 'same' ? 'fill' : r.state, fills: base !== cur ? [...r.fills, '別の書き方'] : r.fills, from: p.from, warns: [], pick: r.state !== 'same' || base !== cur, similar: cur && !exact ? [{ id: cur.id, name: cur.name }] : [], ...extra };
     }
     // 1回だけのお名前は、書きまちがいかもしれない
     const like = !p.warns.some((w) => w.includes('1回だけ')) ? [] : cp.filter((x) => x !== p && near1(x.key, p.key)).map((x) => `${x.line.name}様`);
     if (like.length) p.warns.push(`似たお名前が、読み込む中にあります：${like.slice(0, 3).join('、')}`);
-    const value = { ...emptyClient(idOf(`c:${p.key}`), ctop + ++cadded), ...p.guess, ...sure, name, note: note ?? '', given } as Client;
+    const value = { ...emptyClient(idOf(`c:${p.key}`), ctop + ++cadded), ...p.guess, ...sure, name, note: note ?? '', given, aliases: p.twin ? [p.twin.name] : [] } as Client;
     return {
       key: p.key, value, over: value, state: 'new', diffs: [], fills: [], from: p.from, warns: [...p.warns], pick: !p.old,
+      ...extra,
       similar: clients.filter((x) => near1(nameKey(x.name), p.key)).map((x) => ({ id: x.id, name: x.name })).slice(0, 4),
     };
   });

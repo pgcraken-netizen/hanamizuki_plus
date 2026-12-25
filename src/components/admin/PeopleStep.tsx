@@ -1,13 +1,13 @@
 'use client';
 import { useMemo, useState } from 'react';
 import { Icon, Modal } from '@/components/ui';
-import { emptyClient, emptyStaff } from '@/lib/defaults';
+import { emptyClient, emptyStaff, jobOf } from '@/lib/defaults';
 import { personState, type PersonState } from '@/lib/month';
 import { newId } from '@/lib/names';
 import { WD, addDays, addMonths, daysIn, stampJst } from '@/lib/time';
 import type { Client, Staff } from '@/lib/types';
 import { ImportRoster } from './ImportRoster';
-import { ClientForm, FREQ, LIC, StaffForm, useSaveEntity } from './PeopleForms';
+import { ClientForm, FREQ, StaffForm, useSaveEntity } from './PeopleForms';
 import { useEditMonth, useStore } from './store';
 
 const PILL: Record<PersonState, [string, string]> = { new: ['done', '新しく加わる'], gone: ['gray', '先月まで'], ends: ['warn', '今月で終わる'], leave: ['info', 'お休みあり'], back: ['done', '戻ってくる'], same: ['', ''] };
@@ -96,7 +96,7 @@ export function PeopleStep({ kind, month }: { kind: Kind; month: string }) {
 function about(kind: Kind, p: Staff | Client) {
   if (kind === 'staff') {
     const x = p as Staff;
-    return `${LIC[x.license]}・${x.employment}　${x.workdays.map((d) => WD[d]).join('')}`;
+    return `${jobOf(x)}・${x.employment}　${x.workdays.map((d) => WD[d]).join('')}`;
   }
   return (p as Client).rules.map((r) => `${WD[r.weekday]}${r.start}${r.frequency === 'weekly' ? '' : `（${FREQ[r.frequency]}）`}`).join('・');
 }

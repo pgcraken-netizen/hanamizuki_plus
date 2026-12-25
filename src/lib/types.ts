@@ -1,4 +1,5 @@
-export type License = 'Ns' | 'OT';
+/** 訪問の担当を決めるときの職種の区分。看護師／リハビリ職／訪問看護をしない職種 */
+export type License = 'Ns' | 'OT' | 'other';
 
 export interface Period {
   from: string;
@@ -13,6 +14,8 @@ export interface Staff {
   short: string;
   /** 表記ゆれ（取り込みのときに同じ人として扱う名前） */
   aliases: string[];
+  /** 職種（看護師、社会福祉士、事務など）。自由に書ける。区分の license はここから決まる */
+  job?: string;
   license: License;
   employment: string;
   /** 勤務曜日。0=日 … 6=土 */
@@ -55,6 +58,8 @@ export interface Client {
   aliases: string[];
   postal: string;
   address: string;
+  /** 訪問する職種。名簿に書かれたとおり（例「月看護師・金OT」）。曜日ごとの区分は rules に入る */
+  jobs?: string;
   lat: number | null;
   lng: number | null;
   rules: VisitRule[];
@@ -187,7 +192,7 @@ export interface Change {
 }
 
 export interface Names {
-  staff: Record<string, { short: string; name: string; license: License; color: string; sort: number; tint: boolean; workdays: number[]; workTo: string; inRoster?: boolean; rosterSort?: number }>;
+  staff: Record<string, { short: string; name: string; license: License; job?: string; color: string; sort: number; tint: boolean; workdays: number[]; workTo: string; inRoster?: boolean; rosterSort?: number }>;
   clients: Record<string, { name: string; color: string }>;
 }
 

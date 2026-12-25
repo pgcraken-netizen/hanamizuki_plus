@@ -13,4 +13,4 @@ export function Warnings({ list, onPick }: { list: Warning[]; onPick?: (w: Warni
   );
 }
 
-export const KINDS: [Warning['type'], string][] = [['open', '担当がまだの訪問'], ['overlap', '時間の重なり'], ['off', 'お休み・時間外の訪問'], ['ng', '相性が × の組み合わせ'], ['license', '資格が条件と違う訪問'], ['busy', '件数が多い日'], ['check', '確認の印がある訪問']];
+export const KINDS: [Warning['type'], string][] = [['open', '担当がまだの訪問'], ['overlap', '時間の重なり'], ['off', 'お休み・時間外の訪問'], ['ng', '相性が × の組み合わせ'], ['license', '職種が条件と違う訪問'], ['busy', '件数が多い日'], ['check', '確認の印がある訪問']];

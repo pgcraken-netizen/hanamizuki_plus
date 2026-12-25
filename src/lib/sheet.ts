@@ -342,7 +342,7 @@ export function kinmuSheet(doc: MonthDoc, names: Names, holidays: Record<string,
       const rr: Line = i === 2 ? 'medium' : 'thin';
       cells.push({ r, c: lastDay + 1 + i, text: n, formula: f[i], size: 11, h: 'center', b: ['medium', rr, 'medium', l] }, { r: r + 1, c: lastDay + 1 + i, b: ['medium', rr, 'medium', l] });
     });
-    cells.push({ r, c: 38, text: names.staff[id].license === 'Ns' ? 'Ns' : 'リハ', size: 9, h: 'center' });
+    cells.push({ r, c: 38, text: names.staff[id].license === 'Ns' ? 'Ns' : names.staff[id].license === 'OT' ? 'リハ' : (names.staff[id].job || 'その他').slice(0, 5), size: 9, h: 'center' });
   });
   const end = first + ids.length * 2 - 1;
   const foot = end + 1;

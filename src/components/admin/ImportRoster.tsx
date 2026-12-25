@@ -1,12 +1,13 @@
 'use client';
 import { useMemo, useRef, useState } from 'react';
 import { Icon, Modal, Seg, call, errText, useBusy } from '@/components/ui';
+import { JOBS, jobOf, jobsText, licenseOfJob } from '@/lib/defaults';
 import { newId } from '@/lib/names';
 import { buildRoster, rulesText, type Row } from '@/lib/rosterBuild';
 import type { RosterFile } from '@/lib/rosterRead';
-import { WD } from '@/lib/time';
-import type { Client, Staff, Vehicle } from '@/lib/types';
-import { CarForm, ClientForm, LIC, StaffForm } from './PeopleForms';
+import { WD, hm, weekday } from '@/lib/time';
+import type { Client, Staff, Vehicle, VisitRule } from '@/lib/types';
+import { CarForm, ClientForm, StaffForm } from './PeopleForms';
 import { useStore } from './store';
 
 type Tab = 'staff' | 'clients' | 'vehicles';
@@ -15,8 +16,8 @@ interface Choice { pick?: boolean; over?: boolean; edit?: Staff | Client | Vehic
 const WHO: Record<Tab, string> = { staff: '職員', clients: '利用者様', vehicles: '車' };
 const STATE = { new: ['done', '新しく足す'], fill: ['info', '空きを埋める'], diff: ['warn', '違うところあり'], same: ['gray', '登録ずみ'] } as const;
 const FILES: [string, string, string][] = [
-  ['職員の名簿', '「名前・資格・勤務形態・勤務曜日・移動手段」の表', 'お名前、資格、働き方、曜日、時間、移動手段'],
-  ['利用者様の名簿・相性表', '「利用者名・郵便番号・住所・訪問曜日・時間・訪問資格」の表', 'お名前、住所、訪問の条件、相性の○×'],
+  ['職員の名簿', '「名前・職種（資格）・勤務形態・勤務曜日・移動手段」の表', 'お名前、職種、働き方、曜日、時間、移動手段'],
+  ['利用者様の名簿・相性表', '「利用者名・郵便番号・住所・訪問曜日・時間・訪問資格」と、職員のお名前の列', 'お名前、住所、訪問する職種、曜日と時間、職員ごとの相性の○×'],
   ['行程表', '例：行程表.xlsx、行程表自動回復済み.xlsx', '職員の並び、利用者様のお名前、いつもの曜日と時間'],
   ['出勤簿', '例：R8出勤簿常勤….xlsx', '職員のお名前、常勤・非常勤'],
   ['車の使用届', '例：個人車両使用届….xlsx、社有車貸与使用届….xlsx', '職員のお名前、社有車の番号と使う人'],
@@ -56,9 +57,14 @@ export function ImportRoster({ start = 'staff', onClose, onNext }: { start?: Tab
       if (!r[tab].length) setTab(r.staff.length ? 'staff' : r.clients.length ? 'clients' : 'vehicles');
     }
   });
+  const visits = useMemo(() => {
+    const out: Record<string, VisitRule[]> = {};
+    for (const d of Object.values(s.ctx.docs)) for (const v of d.visits) if (v.clientId && v.kind === 'visit') (out[v.clientId] ??= []).push({ weekday: weekday(v.date), start: hm(v.start), minutes: v.end - v.start, license: 'any', frequency: 'weekly', people: 1, note: '' });
+    return out;
+  }, [s.ctx.docs]);
   const build = (list: RosterFile[], k: typeof kinds, l: typeof link) => buildRoster({
     sources: list.flatMap((f) => f.sources.map((x) => (x.type === 'table' ? { ...x, kind: k[`${x.file}/${x.sheet}`] ?? x.kind } : x))),
-    staff: s.staff, clients: s.clients, vehicles: s.vehicles, today: s.today, link: l,
+    staff: s.staff, clients: s.clients, vehicles: s.vehicles, today: s.today, link: l, visits,
     idOf: (key) => ids.current.get(key) ?? ids.current.set(key, newId(key[0] === 'v' ? 'car' : key[0])).get(key)!,
   });
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -91,6 +97,7 @@ export function ImportRoster({ start = 'staff', onClose, onNext }: { start?: Tab
     await s.reload();
     setDone({ staff: staff.length, clients: clients.length, vehicles: vehicles.length });
   });
+  const people = [...s.staff, ...roster.staff.map((x) => x.value).filter((x) => !s.staff.some((y) => y.id === x.id))];
   const list = rows[tab];
   const usable = list.filter((r) => useful(tab, r));
   const allOn = usable.length > 0 && usable.every((r) => chosen(tab, r));
@@ -130,13 +137,14 @@ export function ImportRoster({ start = 'staff', onClose, onNext }: { start?: Tab
               <input type="checkbox" aria-label={`${name}を入れる`} disabled={!useful(tab, r)} checked={chosen(tab, r)} onChange={(e) => set(tab, r.key, { pick: e.target.checked })} />
               <span className="grow">
                 <strong>{name}</strong>{tab === 'clients' && '様'} <span className={`pill ${cls}`}>{c.over ? 'Excelの内容にする' : label}</span>
-                <br /><span className="small">{tab === 'staff' ? staffText(v as Staff) : tab === 'clients' ? clientText(v as Client) : carText(v as Vehicle, [...s.staff, ...roster.staff.map((x) => x.value)])}</span>
+                <br /><span className="small">{tab === 'staff' ? staffText(v as Staff) : tab === 'clients' ? clientText(v as Client, people) : carText(v as Vehicle, people)}</span>
                 {r.state !== 'new' && r.fills.length > 0 && <><br /><span className="small">埋めるところ：{r.fills.join('、')}</span></>}
                 {r.diffs.length > 0 && <span className="diffs">{r.diffs.map(([f, a, b]) => <span key={f}>{f}：今 {a || 'なし'}　→　Excel <strong>{b}</strong></span>)}<Seg label={`${name}の違うところ`} value={c.over ? 'x' : 'n'} onChange={(k) => set(tab, r.key, { over: k === 'x', pick: undefined, edit: undefined })} options={[['n', '今のまま'], ['x', 'Excelの内容にする']]} /></span>}
+                {r.twin && <span className="warnline">行程表の「{r.twin.name}」と同じ方とみて、1人にまとめました。<button type="button" className="btn quiet slim" onClick={() => setLink({ ...link, [`w:${r.twin!.key}`]: '' })}>別の方です</button></span>}
                 {r.warns.map((w) => <span key={w} className="warnline">{w}</span>)}
-                {(r.similar.length > 0 || link[`${tab[0]}:${r.key}`] !== undefined) && <label className="warnline">似たお名前が名簿にあります。<select aria-label={`${name}と同じ方`} value={link[`${tab[0]}:${r.key}`] ?? ''} onChange={(e) => { setLink({ ...link, [`${tab[0]}:${r.key}`]: e.target.value }); set(tab, r.key, { pick: undefined, over: false, edit: undefined }); }}><option value="">別の方（新しく足す）</option>{(tab === 'staff' ? s.staff : s.clients).filter((x) => r.similar.some((y) => y.id === x.id) || link[`${tab[0]}:${r.key}`] === x.id).map((x) => <option key={x.id} value={x.id}>{x.name}と同じ方</option>)}</select></label>}
+                {(r.similar.length > 0 || link[`${tab[0]}:${r.key}`] !== undefined) && <label className="warnline">{r.assumed ? '訪問の曜日と時刻が同じなので、同じ方とみています。' : '似たお名前が名簿にあります。'}<select aria-label={`${name}と同じ方`} value={link[`${tab[0]}:${r.key}`] ?? r.assumed ?? ''} onChange={(e) => { setLink({ ...link, [`${tab[0]}:${r.key}`]: e.target.value }); set(tab, r.key, { pick: undefined, over: false, edit: undefined }); }}><option value="">別の方（新しく足す）</option>{(tab === 'staff' ? s.staff : s.clients).filter((x) => r.similar.some((y) => y.id === x.id) || link[`${tab[0]}:${r.key}`] === x.id || r.assumed === x.id).map((x) => <option key={x.id} value={x.id}>{x.name}と同じ方</option>)}</select></label>}
               </span>
-              {tab === 'staff' && r.state === 'new' && <select aria-label={`${name}の資格`} value={(v as Staff).license} onChange={(e) => set(tab, r.key, { edit: { ...(v as Staff), license: e.target.value as Staff['license'] } })}><option value="Ns">{LIC.Ns}</option><option value="OT">{LIC.OT}</option></select>}
+              {tab === 'staff' && r.state === 'new' && <select aria-label={`${name}の職種`} value={jobOf(v as Staff)} onChange={(e) => set(tab, r.key, { edit: { ...(v as Staff), job: e.target.value, license: licenseOfJob(e.target.value) } })}>{[...new Set([jobOf(v as Staff), ...JOBS])].map((x) => <option key={x}>{x}</option>)}</select>}
               <button type="button" className="btn sub slim" aria-label={`${name}を直す`} onClick={() => setEdit({ tab, key: r.key, value: v })}>直す</button>
             </li>);
         })}</ul>
@@ -154,6 +162,9 @@ export function ImportRoster({ start = 'staff', onClose, onNext }: { start?: Tab
   );
 }
 
-const staffText = (x: Staff) => `表の名前「${x.short}」　${LIC[x.license]}・${x.employment}　${x.workdays.map((d) => WD[d]).join('')}　${x.workFrom}〜${x.workTo}${x.homeAddress ? `　${x.homeAddress}` : ''}`;
-const clientText = (x: Client) => [x.address, rulesText(x.rules) || '訪問の条件はまだ', x.given ? `相性 ○${Object.values(x.given.ok).filter((v) => v === 'ok').length}名` : '', x.note].filter(Boolean).join('　');
+const staffText = (x: Staff) => `表の名前「${x.short}」　${jobOf(x)}・${x.employment}　${x.workdays.map((d) => WD[d]).join('')}　${x.workFrom}〜${x.workTo}${x.homeAddress ? `　${x.homeAddress}` : ''}`;
+const clientText = (x: Client, staff: Staff[]) => {
+  const names = (k: 'ok' | 'ng') => staff.filter((p) => x.given?.ok[p.id] === k).map((p) => p.short).join('・') || 'なし';
+  return <>{x.address || '住所はまだ'}<br />{[jobsText(x) && `職種：${jobsText(x)}`, rulesText(x.rules) || '訪問の条件はまだ', x.note].filter(Boolean).join('　')}{x.given && <><br />相性　<strong>○</strong> {names('ok')}　<strong>×</strong> {names('ng')}</>}</>;
+};
 const carText = (x: Vehicle, staff: Staff[]) => `おもに使う人：${staff.find((p) => p.id === x.staffId)?.short ?? '決めない'}`;

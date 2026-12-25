@@ -167,7 +167,7 @@ export function lastCompat(docs: Record<string, MonthDoc>, clientId: string, bef
   return null;
 }
 
-/** その訪問に入れる資格。名簿の条件を優先し、なければこれまでに訪問した人の資格から判断する */
+/** その訪問に入れる職種。名簿の条件を優先し、なければこれまでに訪問した人の職種から判断する */
 export function licensesFor(ctx: Ctx, clientId: string, date: string): Set<License> | null {
   const c = ctx.clients.find((x) => x.id === clientId);
   if (!c) return null;
@@ -223,7 +223,7 @@ export function candidates(ctx: Ctx, v: Visit, ignore: Set<string> = new Set()):
       if (off) reasons.push(off);
       const hit = day.find((o) => o.staffId === s.id && !skip.has(o.id) && o.kind !== 'off' && overlap(o, v));
       if (hit) reasons.push(`${hm(hit.start)}に別の予定があります`);
-      if (lic && !lic.has(s.license)) reasons.push('資格が合いません');
+      if (v.clientId && (lic ? !lic.has(s.license) : s.license === 'other')) reasons.push('職種が合いません');
       const compat = compatOf(doc, v.clientId, s.id);
       if (compat === 'ng') reasons.push('相性が × です');
       const count = dayCount(ctx, s.id, v.date, skip);
@@ -399,7 +399,7 @@ export function warningsFor(ctx: Ctx, month: string, range?: { from: string; to:
     if (!licCache.has(lk)) licCache.set(lk, licensesFor(ctx, v.clientId, v.date));
     const lic = licCache.get(lk);
     const st = ctx.staff.find((s) => s.id === v.staffId);
-    if (lic && st && !v.star && !v.support && !lic.has(st.license)) out.push({ level: 'yellow', type: 'license', date: v.date, visitIds: [v.id], staffId: v.staffId, text: `${mdw(v.date)} ${hm(v.start)} ${label}：${st.short}さんの資格が名簿の条件と違います` });
+    if (lic && st && !v.star && !v.support && !lic.has(st.license)) out.push({ level: 'yellow', type: 'license', date: v.date, visitIds: [v.id], staffId: v.staffId, text: `${mdw(v.date)} ${hm(v.start)} ${label}：${st.short}さんの職種が名簿の条件と違います` });
     if (v.check) out.push({ level: 'info', type: 'check', date: v.date, visitIds: [v.id], text: `${mdw(v.date)} ${hm(v.start)} ${label}：${v.check}` });
   }
   for (const [key, list] of byRow) {
@@ -495,7 +495,7 @@ export function markPublished(before: MonthDoc | null, after: MonthDoc, today: s
 
 export function buildNames(staff: Staff[], clients: Client[]): Names {
   return {
-    staff: Object.fromEntries(staff.map((s) => [s.id, { short: s.short || s.name, name: s.name, license: s.license, color: s.color, sort: s.sort, tint: s.tint, workdays: s.workdays, workTo: s.workTo, inRoster: s.inRoster !== false, rosterSort: s.rosterSort || 0 }])),
+    staff: Object.fromEntries(staff.map((s) => [s.id, { short: s.short || s.name, name: s.name, license: s.license, job: s.job, color: s.color, sort: s.sort, tint: s.tint, workdays: s.workdays, workTo: s.workTo, inRoster: s.inRoster !== false, rosterSort: s.rosterSort || 0 }])),
     clients: Object.fromEntries(clients.map((c) => [c.id, { name: c.name, color: c.color }])),
   };
 }

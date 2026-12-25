@@ -28,6 +28,12 @@ describe('過去のExcelから名簿を読む', () => {
     expect(rule('月', '13：15～', '30', 'OT・月1看護師')).toEqual(['1 13:15 30 any weekly']);
     expect(rule('水', '10:00～11:00', '', 'Ns')).toEqual(['3 10:00 60 Ns weekly']);
     expect(rule('未', '', '', '看護師')).toEqual([]);
+    expect(rule('水　月1', '11：00～', '60', '看護師')).toEqual(['3 11:00 60 Ns monthly']);
+    expect(rule('金　月２', '10：30～', '60', '看護師')).toEqual(['5 10:30 60 Ns biweekly']);
+    expect(rule('月1回受診日', '15：00～', '30', '看護師')).toEqual([]);
+    expect(rule('月・水・金', '月金13～水16', '45', '看護師　同行OT可')).toEqual(['1 13:00 45 Ns weekly', '3 16:00 45 Ns weekly', '5 13:00 45 Ns weekly']);
+    expect(rule('水', '16：00～', '40', '月１OT')).toEqual(['3 16:00 40 any weekly']);
+    expect(rule('月', '9：00～', '30', '社会福祉士')).toEqual(['1 9:00 30 other weekly']);
   });
   it('職員の表と利用者様の表を見分けて、相性まで読む', async () => {
     const s = await readRosterFile('a.xlsx', await book({ Sheet1: STAFF }), T);
@@ -42,6 +48,29 @@ describe('過去のExcelから名簿を読む', () => {
     // 入れたあとにもう一度読んでも、増えも変わりもしない
     const again = build({ sources: [...c.sources, ...s.sources], staff: r.staff.map((x) => x.value), clients: r.clients.map((x) => x.value) });
     expect([...again.staff, ...again.clients].map((x) => x.state)).toEqual(['same', 'same', 'same', 'same']);
+  });
+  it('印刷用にくり返す見出しがあっても相性と職種を読み、職員のお名前も列から足す', async () => {
+    const head = CLIENTS[0].slice(0, 11).concat(null);
+    const { sources } = await readRosterFile('c.xlsx', await book({ Sheet1: [head, ...CLIENTS.slice(1, 2), [null, ...head.slice(1)], ...CLIENTS.slice(2)] }), T);
+    const r = build({ sources });
+    expect(r.clients.map((x) => [x.value.jobs, x.value.given?.ok])).toEqual([['月看護師・金OT', { 's:桃井': 'ok', 's:桜庭': 'ng' }], ['看護師', { 's:桃井': 'ok', 's:桜庭': 'ok' }]]);
+    expect(r.staff.map((x) => x.value.short)).toEqual(['桃井', '桜庭']);
+  });
+  it('職員の職種は書かれたとおりに入り、訪問の区分も決まる', async () => {
+    const { sources } = await readRosterFile('s.xlsx', await book({ Sheet1: [['氏名', '職種'], ['桃井　花', '看護師'], ['白石　凛', '社会福祉士'], ['藤咲　葵', '事務'], ['桜庭　蓮', 'OT']] }), T);
+    expect(sources[0]).toMatchObject({ kind: 'staff' });
+    const r = build({ sources: sources.map((x) => (x.type === 'table' ? { ...x, kind: 'staff' as const } : x)) });
+    expect(r.staff.map((x) => [x.value.job, x.value.license])).toEqual([['看護師', 'Ns'], ['社会福祉士', 'other'], ['事務', 'other'], ['作業療法士', 'OT']]);
+    const seen = build({ sources: sources.map((x) => (x.type === 'table' ? { ...x, kind: 'staff' as const } : x)), staff: [{ ...emptyStaff('s1', 1), name: '白石　凛', short: '白石' }] });
+    expect(seen.staff.find((x) => x.value.id === 's1')).toMatchObject({ state: 'diff', diffs: [['職種', '看護師', '社会福祉士']], over: { license: 'other' } });
+  });
+  it('1文字違いでも、曜日と時刻が同じなら同じ方とみる。別の方にも戻せる', async () => {
+    const { sources } = await readRosterFile('b.xlsx', await book({ 名簿: [['利用者名', '住所', '訪問曜日', '時間', '訪問資格'], ['春野 空美', '架空町1', '月', '9：00～', '看護師']] }), T);
+    const cur = { ...emptyClient('c1', 1), name: '春野空実' };
+    const visits = { c1: [{ weekday: 1, start: '9:00', minutes: 30, license: 'any' as const, frequency: 'weekly' as const, people: 1, note: '' }] };
+    expect(build({ sources, clients: [cur], visits }).clients[0]).toMatchObject({ assumed: 'c1', value: { id: 'c1', address: '架空町1', aliases: ['春野 空美'] } });
+    expect(build({ sources, clients: [cur], visits, link: { 'c:春野空美': '' } }).clients[0].state).toBe('new');
+    expect(build({ sources, clients: [cur] }).clients[0].state).toBe('new');
   });
   it('今の名簿は変えず、空きだけを埋めて、違うところは別に見せる', async () => {
     const { sources } = await readRosterFile('b.xlsx', await book({ 名簿: CLIENTS }), T);

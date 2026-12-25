@@ -2,11 +2,11 @@
 import { useState, type ReactNode } from 'react';
 import { useStore } from '@/components/admin/store';
 import { Icon, Modal, call, useBusy, useSay } from '@/components/ui';
+import { JOBS, LIC, jobOf, licenseOfJob } from '@/lib/defaults';
 import { WD } from '@/lib/time';
 import type { Client, Period, Staff, Vehicle, VisitRule } from '@/lib/types';
 
 export const FREQ: Record<VisitRule['frequency'], string> = { weekly: '毎週', biweekly: '隔週', monthly: '月1回', bimonthly: '2か月に1回' };
-export const LIC: Record<VisitRule['license'], string> = { Ns: '看護師', OT: '作業療法士', any: 'どちらでも' };
 
 /** 名簿を保存し、作成中の表にも反映する */
 export function useSaveEntity() {
@@ -54,16 +54,25 @@ function useFind(address: string, set: (lat: number, lng: number) => void) {
   })}>地図で探す</button>;
 }
 
+/** 一覧から選ぶ。ない職種は自由に書ける */
+function JobField({ v, set }: { v: string; set: (job: string) => void }) {
+  const [free, setFree] = useState(!!v && !JOBS.includes(v));
+  return (
+    <div className="f"><label className="f">職種<select required={!free} value={free ? '*' : v} onChange={(e) => { setFree(e.target.value === '*'); set(e.target.value === '*' ? '' : e.target.value); }}><option value="" disabled>選んでください</option>{JOBS.map((x) => <option key={x}>{x}</option>)}<option value="*">ほかの職種（自由に書く）</option></select></label>
+      {free && <input type="text" required aria-label="ほかの職種" placeholder="自由に書けます" value={v} onChange={(e) => set(e.target.value)} />}</div>
+  );
+}
+
 export function StaffForm({ value, busy, onSave, onClose }: { value: Staff; busy: boolean; onSave: (v: Staff) => void; onClose: () => void }) {
   const { vehicles } = useStore();
-  const [v, set] = useForm(value);
+  const [v, set] = useForm({ ...value, job: value.name || value.job ? jobOf(value) : '' });
   const search = useFind(v.homeAddress, (homeLat, homeLng) => set({ homeLat, homeLng }));
   return (
-    <Shell title={value.name ? `${value.name}さん` : '職員を追加'} busy={busy} onClose={onClose} onSave={() => onSave(v)}>
+    <Shell title={value.name ? `${value.name}さん` : '職員を追加'} busy={busy} onClose={onClose} onSave={() => onSave({ ...v, license: licenseOfJob(v.job ?? '') })}>
       <div className="grid2">
         <label className="f">お名前<input type="text" required value={v.name} onChange={(e) => set({ name: e.target.value })} placeholder="名字と名前の間に空白" /></label>
         <label className="f">表に出す名前<input type="text" value={v.short} onChange={(e) => set({ short: e.target.value })} placeholder="空なら名字" /></label>
-        <label className="f">資格<select value={v.license} onChange={(e) => set({ license: e.target.value as Staff['license'] })}><option value="Ns">看護師</option><option value="OT">作業療法士</option></select></label>
+        <JobField v={v.job ?? ''} set={(job) => set({ job })} />
         <label className="f">働き方<input type="text" value={v.employment} onChange={(e) => set({ employment: e.target.value })} list="emp" /><datalist id="emp"><option value="常勤" /><option value="非常勤" /></datalist></label>
         <label className="f">勤務の始まり<input type="time" value={v.workFrom.padStart(5, '0')} onChange={(e) => set({ workFrom: e.target.value })} /></label>
         <label className="f">勤務の終わり<input type="time" value={v.workTo.padStart(5, '0')} onChange={(e) => set({ workTo: e.target.value })} /></label>
@@ -97,13 +106,14 @@ export function ClientForm({ value, busy, onSave, onClose }: { value: Client; bu
         <label className="f">郵便番号<input type="text" inputMode="numeric" value={v.postal} onChange={(e) => set({ postal: e.target.value })} /></label>
       </div>
       <label className="f">住所<span className="row" style={{ flexWrap: 'nowrap' }}><input type="text" value={v.address} onChange={(e) => set({ address: e.target.value, lat: null, lng: null })} />{search}</span></label>
+      <label className="f">訪問する職種<input type="text" value={v.jobs ?? ''} onChange={(e) => set({ jobs: e.target.value })} list="cjobs" placeholder="空なら、下の条件から出します（例：月看護師・金OT）" /><datalist id="cjobs">{JOBS.map((x) => <option key={x} value={x} />)}</datalist></label>
       <div className="col tight"><strong className="small">訪問の条件</strong>
         {v.rules.map((r, i) => (
           <div key={i} className="card" style={{ padding: 12, boxShadow: 'none' }}><div className="grid2" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(118px,1fr))' }}>
             <label className="f">曜日<select value={r.weekday} onChange={(e) => rule(i, { weekday: Number(e.target.value) })}>{WD.map((w, k) => <option key={w} value={k}>{w}</option>)}</select></label>
             <label className="f">始まり<input type="time" value={r.start.padStart(5, '0')} onChange={(e) => rule(i, { start: e.target.value })} /></label>
             <label className="f">時間<span className="unit"><input type="number" min={5} step={5} value={r.minutes} onChange={(e) => rule(i, { minutes: Number(e.target.value) })} /><span>分</span></span></label>
-            <label className="f">資格<select value={r.license} onChange={(e) => rule(i, { license: e.target.value as VisitRule['license'] })}>{Object.entries(LIC).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
+            <label className="f">訪問する職種<select value={r.license} onChange={(e) => rule(i, { license: e.target.value as VisitRule['license'] })}>{Object.entries(LIC).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
             <label className="f">回数<select value={r.frequency} onChange={(e) => rule(i, { frequency: e.target.value as VisitRule['frequency'] })}>{Object.entries(FREQ).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
             <label className="f">人数<span className="unit"><input type="number" min={1} max={4} value={r.people} onChange={(e) => rule(i, { people: Number(e.target.value) })} /><span>名</span></span></label>
           </div><div className="row" style={{ marginTop: 8, flexWrap: 'nowrap' }}><input type="text" aria-label="条件のメモ" placeholder="メモ（自由に書けます）" value={r.note} onChange={(e) => rule(i, { note: e.target.value })} /><button type="button" className="btn icon" aria-label="この条件を消す" onClick={() => set({ rules: v.rules.filter((_, k) => k !== i) })}><Icon n="x" size={18} /></button></div></div>

@@ -1,11 +1,12 @@
 import { cellsOf, openBook, weeksIn, type Book, type ImportWeek } from './importer';
 import { hm, parseHm } from './time';
+import { licenseOfJob } from './defaults';
 import type { License, VisitRule } from './types';
 
 /** 過去の Excel（名簿・相性表・行程表・出勤簿・使用届）から、名簿に使える情報を読む。画面の中だけで動く */
 
-export interface StaffLine { name: string; short?: string; license?: License; employment?: string; workdays?: number[]; workFrom?: string; workTo?: string; transport?: string; homeAddress?: string; startDate?: string; endDate?: string; note?: string }
-export interface ClientLine { name: string; postal?: string; address?: string; rules?: VisitRule[]; startDate?: string; endDate?: string; note?: string; compat?: Record<string, 'ok' | 'ng'> }
+export interface StaffLine { name: string; short?: string; job?: string; license?: License; employment?: string; workdays?: number[]; workFrom?: string; workTo?: string; transport?: string; homeAddress?: string; startDate?: string; endDate?: string; note?: string }
+export interface ClientLine { name: string; postal?: string; address?: string; jobs?: string; rules?: VisitRule[]; startDate?: string; endDate?: string; note?: string; compat?: Record<string, 'ok' | 'ng'> }
 
 export type Source = { file: string; sheet: string } & (
   | { type: 'table'; kind: 'staff' | 'clients'; sure: boolean; staff: StaffLine[]; clients: ClientLine[]; used: string[]; unused: string[] }
@@ -21,7 +22,7 @@ const day = (c: string) => DAYS.indexOf(c);
 
 /** 「月～土」「月・水」「火　隔週」などの曜日 */
 export function parseDays(text: string): number[] {
-  const s = flat(text).replace(/\d+[ヶケかカヵ箇]月/g, '').replace(/月に?\d回?|隔月|曜日?|祝日?/g, '');
+  const s = flat(text).replace(/\d+[ヶケかカヵ箇]月/g, '').replace(/月に?\d回?|隔月|曜日?|祝日?|(受診|休診|定休|指定)日/g, '');
   if (/毎日/.test(s)) return [0, 1, 2, 3, 4, 5, 6];
   if (/平日/.test(s)) return [1, 2, 3, 4, 5];
   const out = new Set<number>();
@@ -39,8 +40,8 @@ export function parseDays(text: string): number[] {
 const frequency = (text: string): VisitRule['frequency'] => {
   const s = flat(text);
   if (/2[ヶケかカヵ箇]月|二[ヶケかカヵ箇]月|隔月/.test(s)) return 'bimonthly';
-  if (/隔週|2週に?1/.test(s)) return 'biweekly';
-  if (/月に?1回|第[1-5一二三四五]/.test(s)) return 'monthly';
+  if (/隔週|2週に?1|月に?2(?!\d|:)/.test(s)) return 'biweekly';
+  if (/月に?1(?!\d|:)|第[1-5一二三四五]/.test(s)) return 'monthly';
   return 'weekly';
 };
 
@@ -64,15 +65,19 @@ export function parseTimes(text: string): Map<number, { start: number; end: numb
   return out;
 }
 
-const licenseOf = (s: string): License => (/OT|PT|ST|療法|リハ/i.test(s) ? 'OT' : 'Ns');
+const JOB_WORD: Record<string, string> = { ns: '看護師', ot: '作業療法士', pt: '理学療法士', st: '言語聴覚士' };
+const jobName = (s: string) => JOB_WORD[flat(s).toLowerCase()] ?? clean(s);
 /** 「月看護師・金OT」「看護師」。曜日のない資格は -1 に入れ、2つあれば「どちらでも」 */
 export function parseLicense(text: string): Map<number, VisitRule['license']> {
   const out = new Map<number, VisitRule['license']>();
-  for (const m of flat(text).replace(/月に?\d回?/g, '').matchAll(new RegExp(`([${DAYS}曜・、,/]*)(准?看護師|看護|ナース|Ns|OT|PT|ST|作業療法士?|理学療法士?|言語聴覚士|リハビリ?)`, 'gi'))) {
-    const l = licenseOf(m[2]);
+  const monthly = /月に?\d/.test(flat(text));
+  for (const m of flat(text).replace(/同行[^・、,]*可/g, '').replace(/月に?\d回?/g, '').matchAll(new RegExp(`([${DAYS}曜・、,/]*)(准?看護師|看護|ナース|Ns|OT|PT|ST|作業療法士?|理学療法士?|言語聴覚士|リハビリ?|社会福祉士|精神保健福祉士|介護福祉士|事務)`, 'gi'))) {
+    const l = licenseOfJob(m[2]);
     const days = parseDays(m[1]);
     for (const d of days.length ? days : [-1]) out.set(d, out.has(d) && out.get(d) !== l ? 'any' : l);
   }
+  // 「月1OT」だけのときは、ほかの回は別の職種とみて、どちらでもよいことにする
+  if (monthly && out.size === 1 && out.has(-1)) out.set(-1, 'any');
   return out;
 }
 
@@ -81,7 +86,7 @@ export function parseRules(x: { days: string; time: string; minutes: string; lic
   const times = parseTimes(x.time);
   const lic = parseLicense(x.license);
   const days = parseDays(x.days);
-  const freq = frequency(`${x.days} ${x.time}`);
+  const freq = frequency(x.days);
   const mins = Number(/\d+/.exec(flat(x.minutes))?.[0] ?? 0);
   const list = days.length ? days : [...times.keys()].filter((d) => d >= 0);
   return list.flatMap((weekday) => {
@@ -113,13 +118,13 @@ const HEAD: [Col, RegExp][] = [
   ['name', /^(お?名前|氏名|(利用者|患者|顧客|お客様|職員|従業員|スタッフ)(様)?(氏?名|の?お?名前)?|.{0,8}氏名)$/],
   ['postal', /郵便|〒/], ['address', /住所|所在地/],
   ['days', /曜日/], ['minutes', /(所要|訪問|滞在|サービス)時間|分数|\(分\)|^分$/], ['time', /時間|時刻|開始$/],
-  ['license', /資格|職種/], ['employment', /勤務形態|雇用|働き方|常勤/], ['transport', /移動|通勤|手段/],
+  ['license', /資格|職種|職名/], ['employment', /勤務形態|雇用|働き方|常勤/], ['transport', /移動|通勤|手段/],
   ['start', /入職|入社|採用|(利用|サービス|契約)開始|契約日/], ['end', /退職|退社|(利用|サービス|契約)終了|終了日/],
   ['note', /備考|メモ|特記|注意/], ['no', /^(No\.?|番号|#)$/i],
 ];
 const colOf = (h: string): Col | null => HEAD.find(([, re]) => re.test(h))?.[0] ?? null;
-const STAFF_HEAD = /職員|従業員|スタッフ|勤務|雇用|移動|手段|入職|退職|入社|退社/;
-const CLIENT_HEAD = /利用者|患者|顧客|お客様|訪問曜日|訪問資格|介護度|主治医|ケアマネ|契約/;
+const STAFF_HEAD = /(?<!訪問|訪問する)(職種|職名|資格)|職員|従業員|スタッフ|勤務|雇用|移動|手段|入職|退職|入社|退社/;
+const CLIENT_HEAD = /訪問する職種|利用者|患者|顧客|お客様|訪問曜日|訪問資格|介護度|主治医|ケアマネ|契約/;
 const mark = (s: string) => (/^[○〇◯⚪o◎]$/i.test(s.trim()) ? 'ok' : /^[×✕✖xX☓╳]$/.test(s.trim()) ? 'ng' : null);
 
 function readTable(file: string, sheet: string, grid: string[][]): Source | null {
@@ -136,7 +141,8 @@ function readTable(file: string, sheet: string, grid: string[][]): Source | null
   }
   if (top < 0) return null;
   const heads = grid[top].map(flat);
-  const rows = grid.slice(top + 1);
+  // 印刷用に、途中でくり返す見出しの行は除く
+  const rows = grid.slice(top + 1).filter((r) => r.filter((v, i) => v.trim() && flat(v) === heads[i]).length < 3);
   const values = (i: number) => rows.map((r) => (r[i] ?? '').trim()).filter(Boolean);
   // 「時間」の列が2つあるときは、30・60 のような数だけの列を長さとみなす
   cols = cols.map((k, i) => (k !== 'time' && k !== 'minutes' ? k : values(i).length > 0 && values(i).every((v) => /^\d{2,3}分?$/.test(flat(v)) && parseInt(flat(v), 10) <= 240) ? 'minutes' : 'time'));
@@ -161,21 +167,18 @@ function readTable(file: string, sheet: string, grid: string[][]): Source | null
     const to = range ? toMin(range[2]) : null;
     const lic = get(r, 'license');
     staff.push({
-      ...base, ...(get(r, 'short') && { short: clean(get(r, 'short')) }), ...(lic && { license: licenseOf(lic) }),
+      ...base, ...(get(r, 'short') && { short: clean(get(r, 'short')) }), ...(lic && { job: jobName(lic), license: licenseOfJob(lic) }),
       ...(emp && { employment: /非常勤|パート/.test(emp) ? '非常勤' : /常勤|正社員|正職員/.test(emp) ? '常勤' : clean(get(r, 'employment')) }), ...(workdays.length > 0 && { workdays }),
       ...(from !== null && to !== null && to > from && { workFrom: hm(from), workTo: hm(to) }), ...(get(r, 'transport') && { transport: clean(get(r, 'transport')) }),
       ...(get(r, 'address') && { homeAddress: clean(get(r, 'address')) }),
-      note: [note, lic && !/看護師|作業療法士|^(Ns|OT)$/i.test(flat(lic)) ? `資格：${clean(lic)}` : ''].filter(Boolean).join('。'),
+      note,
     });
     const given = { days: get(r, 'days'), time: get(r, 'time'), minutes: get(r, 'minutes'), license: lic };
     const rules = parseRules(given);
     // 条件の形に直しきれない書き方は、元の文字をメモに残す
-    const left = [
-      given.days && !rules.length ? `訪問：${clean(`${given.days} ${given.time}`)}` : '',
-      /メイン|月に?\d|[+＋]/.test(lic) || (lic && !rules.length) ? `資格：${clean(lic)}` : '',
-    ].filter(Boolean);
+    const left = [given.days && !rules.length ? `訪問：${clean([given.days, given.time, given.minutes && `${flat(given.minutes)}分`].filter(Boolean).join(' '))}` : ''].filter(Boolean);
     const marks = compat.flatMap((i) => (mark(r[i] ?? '') ? [[clean(grid[top][i]).replace(/ /g, ''), mark(r[i])!] as const] : []));
-    clients.push({ ...base, ...(get(r, 'postal') && { postal: flat(get(r, 'postal')).replace(/\D/g, '') }), ...(get(r, 'address') && { address: clean(get(r, 'address')) }), ...(rules.length > 0 && { rules }), note: [note, ...left].filter(Boolean).join('。'), ...(marks.length > 0 && { compat: Object.fromEntries(marks) }) });
+    clients.push({ ...base, ...(get(r, 'postal') && { postal: flat(get(r, 'postal')).replace(/\D/g, '') }), ...(get(r, 'address') && { address: clean(get(r, 'address')) }), ...(lic && { jobs: clean(lic.normalize('NFKC')) }), ...(rules.length > 0 && { rules }), note: [note, ...left].filter(Boolean).join('。'), ...(marks.length > 0 && { compat: Object.fromEntries(marks) }) });
   }
   if (!staff.length) return null;
   const isUsed = (i: number) => compat.includes(i) || !!(cols[i] && !['skip', 'no'].includes(cols[i]!));
