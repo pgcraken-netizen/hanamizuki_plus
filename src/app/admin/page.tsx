@@ -83,7 +83,7 @@ function CopyStep() {
       <h2>先月の予定を写して、{Number(s.month.slice(5))}月の表を作ります</h2>
       <p>4週間前の同じ曜日から、時間と担当を写します。担当の方がいない訪問は「担当がまだ」になり、祝日や毎週ではない訪問には確認の印が付きます。</p>
       {!doc ? <>
-        {!s.staff.length && <p className="pill info" style={{ whiteSpace: 'normal' }}>はじめての方は、<Link href="/admin/settings">設定</Link>の「控えのファイルから戻す」で、最初のデータを読み込んでください。</p>}
+        {!s.staff.length && <p className="pill info" style={{ whiteSpace: 'normal', display: 'block' }}>はじめての方は、<Link href="/admin/settings">設定</Link>の「控えのファイルから戻す」で、最初のデータを読み込んでください。</p>}
         {!!s.staff.length && !src.length && <p className="pill warn" style={{ whiteSpace: 'normal' }}>写す元になる先月の表がありません。先に「設定」から今の行程表Excelを取り込むと、楽に始められます。</p>}
         <div><button type="button" className="btn" disabled={busy} onClick={() => void act('create', `${Number(s.month.slice(5))}月の表ができました`)}>{busy ? '作っています…' : `${Number(s.month.slice(5))}月の表を作る`}</button></div>
       </> : row?.publishedVersion ? <p className="pill done" style={{ alignSelf: 'flex-start' }}>もう作ってあります</p> : <>
