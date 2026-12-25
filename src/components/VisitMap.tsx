@@ -62,7 +62,7 @@ export function MapView({ pins, onDrag, onPick, note, line, small }: { pins: Pin
     const key = pins.map((p) => p.key).join();
     if (pins.length && fitted.current !== key) {
       fitted.current = key;
-      m.map.fitBounds(m.L.latLngBounds(pins.map((p) => [p.lat, p.lng] as [number, number])).pad(0.05), { maxZoom: 14, animate: false, paddingTopLeft: [30, 58], paddingBottomRight: [30, pins.some((p) => p.kind !== 'visit') ? 84 : 24] });
+      m.map.fitBounds(m.L.latLngBounds(pins.map((p) => [p.lat, p.lng] as [number, number])).pad(0.05), { maxZoom: 14, animate: false, paddingTopLeft: [30, 58], paddingBottomRight: [30, pins.some((p) => p.kind !== 'visit') ? 106 : 24] });
     }
     // 自宅と事務所の印は、その場所の下に吊るす。重なるときは左右に分ける
     const [h, st] = (['home', 'station'] as const).map((k) => pins.find((p) => p.kind === k)).map((p) => p && m.map.latLngToContainerPoint([p.lat, p.lng]));
@@ -81,7 +81,7 @@ export function MapView({ pins, onDrag, onPick, note, line, small }: { pins: Pin
       const a = (i / n) * Math.PI * 2;
       const mk = m.L.marker([p.lat, p.lng], {
         icon: p.kind !== 'visit' ? m.L.divIcon({ className: near ? (p.kind === 'home' ? 'toleft' : 'toright') : '', html: html(p), iconSize: [PW, PH], iconAnchor: [PW / 2 + (near ? (p.kind === 'home' ? -34 : 34) : 0), 0] }) : m.L.divIcon({ className: '', html: html(p), iconSize: [W, H], iconAnchor: [W / 2 - Math.cos(a) * r, 41 * K - Math.sin(a) * r] }),
-        opacity: p.dim ? 0.25 : 1, zIndexOffset: p.dim ? -500 : p.kind === 'visit' ? 100 : 2000, draggable: !!(cb.current.onDrag && p.dragId), title: p.tip, alt: p.tip, keyboard: true,
+        opacity: p.dim ? 0.25 : 1, zIndexOffset: p.dim ? -500 : p.kind === 'visit' ? 100 : pins.length > 15 ? 2000 : 0, draggable: !!(cb.current.onDrag && p.dragId), title: p.tip, alt: p.tip, keyboard: true,
       });
       mk.bindTooltip(esc(p.tip));
       mk.on('click', () => cb.current.onPick?.(p));
